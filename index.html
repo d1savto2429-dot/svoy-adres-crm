@@ -175,6 +175,94 @@ function renderFinanceReport(report, period){
   box.append(date,list,exportControls);
   return box;
 }
+function financeShares(){
+  const section=document.createElement("section"),heading=document.createElement("h2");
+  heading.textContent="Распределение прибыли";
+  const refresh=document.createElement("button");
+  refresh.textContent="Показать начисления";
+  const content=document.createElement("div"),notice=document.createElement("p");
+  notice.setAttribute("role","status");
+  refresh.onclick=async()=>{
+    refresh.disabled=true;
+    try{
+      const owner=staffRole==="owner";
+      const [history,partners,months]=await Promise.all([
+        api("finance_share_history"),
+        owner?api("finance_partners"):[],
+        owner?api("finance_closed_months"):[],
+      ]);
+      if(!section.isConnected||!token)return;
+      const names=new Map(partners.map(p=>[p.staff_id,p.label]));
+      content.replaceChildren();
+      if(owner){
+        const distributed=new Set(history.map(share=>share.month_start));
+        const eligible=months.filter(month=>BigInt(month.net_kopecks)>0n&&!distributed.has(month.period_start));
+        if(eligible.length){
+          const form=document.createElement("form"),label=document.createElement("label");
+          label.textContent="Закрытый месяц ";
+          const month=document.createElement("select");
+          for(const period of eligible){
+            const option=document.createElement("option");
+            option.value=period.period_start;
+            option.textContent=period.period_start.slice(0,7);
+            month.append(option);
+          }
+          label.append(month);
+          form.append(label);
+          const fields=partners.map(partner=>{
+            const field=document.createElement("label"),input=document.createElement("input");
+            field.textContent=partner.label+" (%) ";
+            input.inputMode="decimal";
+            input.placeholder="0";
+            field.append(input);
+            form.append(field);
+            return [partner.staff_id,input];
+          });
+          const button=document.createElement("button");
+          button.textContent="Начислить доли";
+          form.append(button);
+          form.onsubmit=async event=>{
+            event.preventDefault();
+            const shares={};
+            let total=0;
+            for(const [id,input] of fields){
+              const raw=input.value.trim();
+              if(!raw||/^0+(?:[,.]0{1,2})?$/.test(raw))continue;
+              const amount=financeAmount(raw);
+              if(amount===null||amount>10000){notice.textContent="Укажите процент от 0 до 100.";return;}
+              shares[id]=amount;
+              total+=amount;
+            }
+            if(total>10000){notice.textContent="Сумма долей партнёров превышает 100%.";return;}
+            if(!confirm("Начислить указанные доли за выбранный месяц? Остаток начисляется владельцу."))return;
+            button.disabled=true;
+            try{
+              await api("finance_allocate",{month:month.value,shares});
+              if(section.isConnected&&token){
+                await refresh.onclick();
+                notice.textContent="Доли начислены.";
+              }
+            }catch(error){if(section.isConnected&&token)notice.textContent=error.message;}
+            finally{button.disabled=false;}
+          };
+          content.append(form);
+        }
+      }
+      const list=document.createElement("ul");
+      for(const share of history){
+        const item=document.createElement("li");
+        item.textContent=[share.month_start.slice(0,7),owner?(names.get(share.staff_id)||share.staff_id):"",
+          financeDecimal(share.basis_points)+"%",financeReportRubles(share.amount_kopecks)].filter(Boolean).join(" · ");
+        list.append(item);
+      }
+      if(history.length)content.append(list);
+      notice.textContent=history.length?"":"Начислений пока нет.";
+    }catch(error){if(section.isConnected&&token)notice.textContent=error.message;}
+    finally{refresh.disabled=false;}
+  };
+  section.append(heading,refresh,content,notice);
+  return section;
+}
 function financePlans(){
   const section=document.createElement("section");
   const heading=document.createElement("h2");
@@ -376,6 +464,7 @@ async function finance(){
     };
     $("rows").replaceChildren(renderFinanceReport(report,period),form);
     if(staffRole==="owner")$("rows").append(financePlans(),financeMonthClose(),financeClosedMonths());
+    $("rows").append(financeShares());
     if(!operations.length)$("rows").append("Операций пока нет");
     const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
     const reversedIds=new Set(operations.map(entry=>entry.reversal_of).filter(Boolean));
