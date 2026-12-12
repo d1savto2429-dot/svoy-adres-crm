@@ -175,6 +175,61 @@ function renderFinanceReport(report, period){
   box.append(date,list,exportControls);
   return box;
 }
+function financePlans(){
+  const section=document.createElement("section");
+  const heading=document.createElement("h2");
+  heading.textContent="Плановые расходы";
+  const refresh=document.createElement("button");
+  refresh.textContent="Обновить список";
+  const form=document.createElement("form");
+  form.innerHTML='<label>Назначение <input name="title" required maxlength="200"></label> <label>Сумма, ₽ <input name="amount" required inputmode="decimal"></label> <label>Дата и время (Новосибирск) <input name="due" type="datetime-local" required></label> <label>Напоминание <select name="reminder"><option value="">Без напоминания</option><option value="0">В назначенное время</option><option value="30">За 30 минут</option><option value="1440">За день</option></select></label> <button>Добавить в календарь</button>';
+  const list=document.createElement("ul"),status=document.createElement("p");
+  status.setAttribute("role","status");
+  refresh.onclick=async()=>{
+    refresh.disabled=true;
+    try{
+      const items=await api("finance_plans");
+      if(!section.isConnected||!token)return;
+      list.replaceChildren();
+      for(const item of items){
+        const line=document.createElement("li");
+        line.textContent=[item.title,financeReportRubles(item.amount_kopecks),
+          new Date(item.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join(" · ");
+        list.append(line);
+      }
+      if(!items.length)status.textContent="Плановых расходов пока нет.";
+    }catch(error){if(section.isConnected&&token)status.textContent=error.message;}
+    finally{refresh.disabled=false;}
+  };
+  let pending;
+  const button=form.querySelector("button");
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(button.disabled)return;
+    const fields=new FormData(form);
+    const title=fields.get("title").trim(),amount=financeAmount(fields.get("amount"));
+    const due=fields.get("due")+":00+07:00",reminder=fields.get("reminder");
+    if(!title||amount===null||!Number.isFinite(Date.parse(due))||Date.parse(due)<=Date.now()){
+      status.textContent="Укажите назначение, сумму и будущую дату.";
+      return;
+    }
+    const payload={title,amount_kopecks:amount,due_at:due,reminder_minutes:reminder===""?null:Number(reminder)};
+    const fingerprint=JSON.stringify(payload);
+    if(pending?.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
+    button.disabled=true;
+    try{
+      await api("finance_plan_add",{...payload,request_id:pending.id});
+      if(!section.isConnected||!token)return;
+      pending=null;
+      form.reset();
+      status.textContent="Расход добавлен в календарь.";
+      await refresh.onclick();
+    }catch(error){if(section.isConnected&&token)status.textContent=error.message;}
+    finally{button.disabled=false;}
+  };
+  section.append(heading,form,refresh,list,status);
+  return section;
+}
 function financeClosedMonths(){
   const section=document.createElement("section");
   const title=document.createElement("h2");
@@ -296,7 +351,7 @@ async function finance(){
       finally{submit.disabled=false;}
     };
     $("rows").replaceChildren(renderFinanceReport(report,period),form);
-    if(staffRole==="owner")$("rows").append(financeMonthClose(),financeClosedMonths());
+    if(staffRole==="owner")$("rows").append(financePlans(),financeMonthClose(),financeClosedMonths());
     if(!operations.length)$("rows").append("Операций пока нет");
     const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
     const reversedIds=new Set(operations.map(entry=>entry.reversal_of).filter(Boolean));
