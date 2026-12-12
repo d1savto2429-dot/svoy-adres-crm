@@ -194,7 +194,31 @@ function financePlans(){
       for(const item of items){
         const line=document.createElement("li");
         line.textContent=[item.title,financeReportRubles(item.amount_kopecks),
-          new Date(item.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join(" · ");
+          new Date(item.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),
+          item.paid_operation_id?"Оплата проведена":"Ожидает оплаты"].join(" · ");
+        if(!item.paid_operation_id){
+          const pay=document.createElement("button");
+          pay.type="button";
+          pay.textContent="Отметить оплаченным";
+          let payment;
+          pay.onclick=async()=>{
+            const input=prompt("Укажите фактически оплаченную сумму в рублях",financeDecimal(item.amount_kopecks));
+            if(input===null)return;
+            const amount=financeAmount(input);
+            if(amount===null){status.textContent="Укажите корректную сумму оплаты.";return;}
+            if(payment?.amount!==amount)payment={amount,id:crypto.randomUUID()};
+            pay.disabled=true;
+            try{
+              await api("finance_plan_pay",{id:item.id,request_id:payment.id,amount_kopecks:amount});
+              if(section.isConnected&&token){
+                await finance();
+                if(mode==="finance"&&token)$("message").textContent="Оплата записана в финансовый журнал.";
+              }
+            }catch(error){if(section.isConnected&&token)status.textContent=error.message;}
+            finally{pay.disabled=false;}
+          };
+          line.append(" ",pay);
+        }
         list.append(line);
       }
       if(!items.length)status.textContent="Плановых расходов пока нет.";
