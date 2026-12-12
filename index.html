@@ -188,6 +188,7 @@ async function documents(){
             file.scan_state==="error"?"проверка недоступна":file.scan_reason==="scan_error"?"ожидает повторной проверки":"в карантине";
           state.textContent="Версия "+file.version_no+" · "+file.file_name+" · "+status;
           article.append(state);
+          if(file.scan_state==="error")article.append(documentRetryScanButton(doc,file));
           continue;
         }
         const download=document.createElement("button");
@@ -231,6 +232,19 @@ async function documents(){
     $("rows").append(archive);
     $("message").textContent="";
   }catch(error){if(version===requestVersion&&token)$("message").textContent=error.message;}
+}
+function documentRetryScanButton(doc,file){
+  const button=document.createElement("button");
+  button.textContent="Повторить проверку версии "+file.version_no;
+  button.onclick=async()=>{
+    button.disabled=true;
+    try{
+      await api("document_retry_scan",{id:doc.id,version:file.version_no});
+      if(button.isConnected&&token)await documents();
+    }catch(error){if(button.isConnected&&token)$("message").textContent=error.message;}
+    finally{button.disabled=false;}
+  };
+  return button;
 }
 function documentShareButton(doc,file){
   const button=document.createElement("button"),share=!file.client_shared_at;
