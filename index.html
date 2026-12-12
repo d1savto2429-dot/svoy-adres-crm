@@ -774,7 +774,7 @@ function addApplicationMessages(article,item){
   const canReply=staffRole==="owner"||(staffTelegramId!=null&&String(staffTelegramId)===String(item.assigned_telegram_id));
   if(!canReply)return;
   const button=document.createElement("button");
-  button.textContent="Переписка с клиентом";
+  button.textContent=item.unread_messages?"Переписка · новых: "+item.unread_messages:"Переписка с клиентом";
   button.onclick=async()=>{
     button.disabled=true;
     const session=token;
@@ -783,7 +783,9 @@ function addApplicationMessages(article,item){
       if(!article.isConnected||token!==session)return;
       const dialog=document.createElement("dialog"),title=document.createElement("h2"),list=document.createElement("div");
       title.textContent="Переписка по заявке";
+      let latest;
       function display(rows){
+        latest=rows[0]?.id;
         list.replaceChildren();
         for(const row of rows.slice().reverse()){
           const p=document.createElement("p");
@@ -795,6 +797,20 @@ function addApplicationMessages(article,item){
       }
       display(history);
       dialog.append(title,list);
+      if(latest&&item.unread_messages){
+        const read=document.createElement("button"),notice=document.createElement("p");
+        read.textContent="Отметить прочитанным";
+        notice.setAttribute("role","status");
+        read.onclick=async()=>{
+          if(token!==session)return;
+          read.disabled=true;
+          try{
+            await api("application_messages_read",{id:item.id,message_id:latest});
+            if(dialog.open&&token===session){notice.textContent="Отмечено прочитанным.";if(mode==="apps")await load("apps");}
+          }catch(error){if(dialog.open&&token===session)notice.textContent=error.message;read.disabled=false;}
+        };
+        dialog.append(read,notice);
+      }
       if(!["Завершена","Отменена"].includes(item.status)){
         const form=document.createElement("form"),label=document.createElement("label"),field=document.createElement("textarea");
         const send=document.createElement("button"),notice=document.createElement("p");
