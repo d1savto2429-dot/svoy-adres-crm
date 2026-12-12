@@ -1,0 +1,7 @@
+{
+  "name": "svoy-adres-crm-tests",
+  "private": true,
+  "engines": {"node": ">=22.13"},
+  "scripts": {"test": "node --test"},
+  "devDependencies": {"jsdom": "27.4.0"}
+}
