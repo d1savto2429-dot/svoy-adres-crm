@@ -75,10 +75,54 @@ function financeAmount(raw){
   const amount=Number(match[1])*100+Number((match[2]||"").padEnd(2,"0"));
   return amount>0&&amount<=999999999999?amount:null;
 }
+let financePeriod="week";
+function financeReportRubles(value){
+  const kopecks=BigInt(value);
+  const absolute=kopecks<0n?-kopecks:kopecks;
+  const rubles=new Intl.NumberFormat("ru-RU").format(absolute/100n);
+  return (kopecks<0n?"−":"")+rubles+","+(absolute%100n).toString().padStart(2,"0")+" ₽";
+}
+function renderFinanceReport(report, period){
+  const box=document.createElement("section");
+  const controls=document.createElement("label");
+  controls.textContent="Период отчёта ";
+  const select=document.createElement("select");
+  for(const [key,label] of [["week","Текущая неделя"],["month","Текущий месяц"]]){
+    const option=document.createElement("option");
+    option.value=key;
+    option.textContent=label;
+    select.append(option);
+  }
+  select.value=period;
+  select.onchange=()=>{
+    financePeriod=select.value;
+    void finance();
+  };
+  controls.append(select);
+  const date=document.createElement("p");
+  const displayDate=value=>value.split("-").reverse().join(".");
+  date.textContent=displayDate(report.period_start)+" — "+displayDate(report.period_end);
+  const list=document.createElement("dl");
+  for(const [label,value] of [
+    ["Доходы",financeReportRubles(report.income_kopecks)],
+    ["Расходы",financeReportRubles(report.expense_kopecks)],
+    ["Доходы минус расходы",financeReportRubles(report.net_kopecks)],
+    ["Переводы",financeReportRubles(report.transfer_kopecks)],
+    ["Ожидают подтверждения",report.pending_count],
+  ]){
+    const term=document.createElement("dt"),amount=document.createElement("dd");
+    term.textContent=label;
+    amount.textContent=value;
+    list.append(term,amount);
+  }
+  box.append(controls,date,list);
+  return box;
+}
 async function finance(){
   const version=++requestVersion;
   try{
-    const operations=await api("finance_list");
+    const period=financePeriod;
+    const [operations,report]=await Promise.all([api("finance_list"),api("finance_report",{period})]);
     if(version!==requestVersion||!token)return;
     mode="finance";
     $("heading").textContent="Финансы";
@@ -108,7 +152,7 @@ async function finance(){
       }catch(error){if(form.isConnected&&token)$("message").textContent=error.message;}
       finally{submit.disabled=false;}
     };
-    $("rows").replaceChildren(form);
+    $("rows").replaceChildren(renderFinanceReport(report,period),form);
     if(!operations.length)$("rows").append("Операций пока нет");
     const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
     for(const entry of operations){
