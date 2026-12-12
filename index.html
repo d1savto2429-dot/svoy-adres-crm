@@ -201,6 +201,7 @@ async function documents(){
           finally{download.disabled=false;}
         };
         article.append(download);
+        if(doc.client_id||doc.application_id)article.append(documentShareButton(doc,file));
       }
       article.append(documentFileForm(doc.id,labels),documentTrashAction(doc,false));
       $("rows").append(article);
@@ -218,6 +219,20 @@ async function documents(){
     $("rows").append(archive);
     $("message").textContent="";
   }catch(error){if(version===requestVersion&&token)$("message").textContent=error.message;}
+}
+function documentShareButton(doc,file){
+  const button=document.createElement("button"),share=!file.client_shared_at;
+  button.textContent=share?"Открыть клиенту версию "+file.version_no:"Закрыть доступ к версии "+file.version_no;
+  button.onclick=async()=>{
+    if(share&&!confirm("Открыть эту версию документа клиенту в личном кабинете?"))return;
+    button.disabled=true;
+    try{
+      await api("document_share",{id:doc.id,version:file.version_no,share});
+      if(button.isConnected&&token)await documents();
+    }catch(error){if(button.isConnected&&token)$("message").textContent=error.message;}
+    finally{button.disabled=false;}
+  };
+  return button;
 }
 function documentTrashAction(row,restore){
   const button=document.createElement("button");
