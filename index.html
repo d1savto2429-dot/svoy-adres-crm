@@ -236,6 +236,7 @@ function financeBalances(){
         const row=document.createElement("li");
         row.textContent=[
           entry.payout_kind==="advance"?"Аванс":"Выплата",
+          entry.reversed_at?"Сторнирована":"Проведена",
           owner?names.get(entry.staff_id)||entry.staff_id:"",
           financeReportRubles(entry.amount_kopecks),
           new Date(entry.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),
@@ -547,7 +548,7 @@ async function finance(){
       const article=document.createElement("article");
       const summary=document.createElement("p");
       summary.textContent=[entry.reversal_of?"Корректировка: "+financeKinds[entry.kind]:financeKinds[entry.kind],currency.format((entry.reversal_of?-1:1)*entry.amount_kopecks/100),
-        financeDecisions[entry.decision]||"Ожидает подтверждения",entry.description,
+        entry.crm_finance_payouts?.reversed_at?"Сторнирована":financeDecisions[entry.decision]||"Ожидает подтверждения",entry.description,
         new Date(entry.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join(" · ");
       article.append(summary);
       if(staffRole==="owner"&&!entry.decision){
@@ -570,7 +571,7 @@ async function finance(){
         }
         article.append(actions);
       }
-      if(staffRole==="owner"&&entry.decision==="approved"&&!entry.reversal_of&&!entry.crm_finance_payouts?.operation_id&&!reversedIds.has(entry.id)){
+      if(staffRole==="owner"&&entry.decision==="approved"&&!entry.reversal_of&&!entry.crm_finance_payouts?.reversed_at&&!reversedIds.has(entry.id)){
         const button=document.createElement("button");
         button.textContent="Сторнировать";
         button.onclick=async()=>{
