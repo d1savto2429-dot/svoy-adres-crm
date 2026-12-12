@@ -168,6 +168,53 @@ function renderFinanceReport(report, period){
   box.append(heading,controls,date,list,exportControls);
   return box;
 }
+function financeMonthClose(){
+  const section=document.createElement("section");
+  const heading=document.createElement("h2");
+  heading.textContent="Закрытие месяца";
+  const label=document.createElement("label");
+  label.textContent="Завершившийся месяц ";
+  const month=document.createElement("input");
+  month.type="month";
+  month.placeholder="ГГГГ-ММ";
+  const prepare=document.createElement("button"),close=document.createElement("button");
+  prepare.textContent="Подготовить закрытие";
+  close.textContent="Подтвердить закрытие";
+  close.disabled=true;
+  const notice=document.createElement("p");
+  notice.setAttribute("role","status");
+  let preparedMonth=null;
+  month.oninput=()=>{
+    preparedMonth=null;
+    close.disabled=true;
+    notice.textContent="";
+  };
+  async function submit(confirmClose){
+    const value=month.value.trim();
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)){
+      notice.textContent="Введите месяц в формате ГГГГ-ММ.";
+      return;
+    }
+    if(confirmClose&&preparedMonth!==value)return;
+    month.disabled=prepare.disabled=close.disabled=true;
+    try{
+      const data=await api("finance_month_close",{month:value+"-01",confirm:confirmClose});
+      preparedMonth=data.confirmed_at?null:value;
+      notice.textContent=data.confirmed_at
+        ?"Месяц закрыт. Итоги сохранены."
+        :"Закрытие подготовлено. Подтвердите его отдельной кнопкой.";
+    }catch(error){notice.textContent=error.message;}
+    finally{
+      month.disabled=prepare.disabled=false;
+      close.disabled=preparedMonth!==value;
+    }
+  }
+  prepare.onclick=()=>submit(false);
+  close.onclick=()=>submit(true);
+  label.append(month);
+  section.append(heading,label,prepare,close,notice);
+  return section;
+}
 async function finance(){
   const version=++requestVersion;
   try{
@@ -203,6 +250,7 @@ async function finance(){
       finally{submit.disabled=false;}
     };
     $("rows").replaceChildren(renderFinanceReport(report,period),form);
+    if(staffRole==="owner")$("rows").append(financeMonthClose());
     if(!operations.length)$("rows").append("Операций пока нет");
     const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
     const reversedIds=new Set(operations.map(entry=>entry.reversal_of).filter(Boolean));
