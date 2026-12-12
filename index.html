@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Свой Адрес — CRM</title><style>[hidden]{display:none!important}body{font:16px system-ui;background:#f1f5f9;color:#172b3a;margin:0}main{max-width:900px;margin:auto;padding:24px}section,article{background:white;border-radius:12px;padding:20px;margin:12px 0}input,button{font:inherit;padding:12px;margin:5px 0;border-radius:8px;border:1px solid #bac7ce}input{box-sizing:border-box;width:100%}button{background:#164e63;color:white;cursor:pointer}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:8px}article{border:1px solid #dbe4ea}button{border:0}h1{letter-spacing:-1px}#stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}#stats div{background:#e6f0f4;padding:16px;border-radius:10px}#stats strong{display:block;font-size:28px}select{font:inherit;padding:10px;max-width:100%}body{background:#edf3f5}main{max-width:1180px}#panel{padding:24px}#rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}#rows article{margin:0;box-shadow:0 2px 8px #172b3a0a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0e7490;outline-offset:2px}button:disabled{opacity:.55;cursor:wait}#stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}#message{color:#92400e}nav button[aria-current="page"]{background:#0e7490}#logout{background:#475569} @media(max-width:600px){main{padding:12px}#panel{padding:14px}nav button{flex:1 1 40%}}dialog{border:1px solid #bac7ce;border-radius:12px;width:min(90vw,480px);box-sizing:border-box}dialog::backdrop{background:#172b3a80}dialog label{display:block}dialog select{width:100%}dialog{max-height:85vh;overflow:auto}.private-task{display:flex;align-items:center;gap:8px}.private-task input{width:auto}</style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",items=[],mode="apps",requestVersion=0;const statuses=["Новая","В работе","Ожидаем документы","Назначена встреча","Завершена","Отменена"];for(const s of statuses){const o=document.createElement("option");o.value=o.textContent=s;$("filter").append(o)}async function api(path,body){const r=await fetch('https://epdwenynvnhpdfsmcxlk.supabase.co/functions/v1/crm',{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({action:path,...body})});if(r.status===401)throw Error("Неверные данные входа или истекла сессия");if(r.status===403)throw Error("Нет прав доступа");if(r.status===409)throw Error("Запись уже изменена. Обновите список.");if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action){const version=++requestVersion;try{const data=await api(action);if(version!==requestVersion||!token)return;items=data;mode=action;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Свой Адрес — CRM</title><style>[hidden]{display:none!important}body{font:16px system-ui;background:#f1f5f9;color:#172b3a;margin:0}main{max-width:900px;margin:auto;padding:24px}section,article{background:white;border-radius:12px;padding:20px;margin:12px 0}input,button{font:inherit;padding:12px;margin:5px 0;border-radius:8px;border:1px solid #bac7ce}input{box-sizing:border-box;width:100%}button{background:#164e63;color:white;cursor:pointer}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:8px}article{border:1px solid #dbe4ea}button{border:0}h1{letter-spacing:-1px}#stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}#stats div{background:#e6f0f4;padding:16px;border-radius:10px}#stats strong{display:block;font-size:28px}select{font:inherit;padding:10px;max-width:100%}body{background:#edf3f5}main{max-width:1180px}#panel{padding:24px}#rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}#rows article{margin:0;box-shadow:0 2px 8px #172b3a0a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0e7490;outline-offset:2px}button:disabled{opacity:.55;cursor:wait}#stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}#message{color:#92400e}nav button[aria-current="page"]{background:#0e7490}#logout{background:#475569} @media(max-width:600px){main{padding:12px}#panel{padding:14px}nav button{flex:1 1 40%}}dialog{border:1px solid #bac7ce;border-radius:12px;width:min(90vw,480px);box-sizing:border-box}dialog::backdrop{background:#172b3a80}dialog label{display:block}dialog select{width:100%}dialog{max-height:85vh;overflow:auto}.private-task{display:flex;align-items:center;gap:8px}.private-task input{width:auto}@media print{body.printing-finance main *{visibility:hidden}body.printing-finance .finance-report{position:absolute;inset:0 auto auto 0;width:100%;margin:0}body.printing-finance .finance-report,body.printing-finance .finance-report *{visibility:visible}body.printing-finance .finance-report .finance-report-controls{display:none}}</style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",items=[],mode="apps",requestVersion=0;const statuses=["Новая","В работе","Ожидаем документы","Назначена встреча","Завершена","Отменена"];for(const s of statuses){const o=document.createElement("option");o.value=o.textContent=s;$("filter").append(o)}async function api(path,body){const r=await fetch('https://epdwenynvnhpdfsmcxlk.supabase.co/functions/v1/crm',{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({action:path,...body})});if(r.status===401)throw Error("Неверные данные входа или истекла сессия");if(r.status===403)throw Error("Нет прав доступа");if(r.status===409)throw Error("Запись уже изменена. Обновите список.");if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action){const version=++requestVersion;try{const data=await api(action);if(version!==requestVersion||!token)return;items=data;mode=action;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
   apps:{kind:"application",title:"Корзина заявок"},
   clients:{kind:"client",title:"Корзина клиентов"}
 };
@@ -82,9 +82,46 @@ function financeReportRubles(value){
   const rubles=new Intl.NumberFormat("ru-RU").format(absolute/100n);
   return (kopecks<0n?"−":"")+rubles+","+(absolute%100n).toString().padStart(2,"0")+" ₽";
 }
+function financeDecimal(value){
+  const kopecks=BigInt(value);
+  const absolute=kopecks<0n?-kopecks:kopecks;
+  return (kopecks<0n?"-":"")+(absolute/100n)+"."+(absolute%100n).toString().padStart(2,"0");
+}
+function financeSpreadsheet(report, metrics){
+  const escape=value=>String(value).replace(/[&<>]/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;"})[char]);
+  const cell=(value,type)=>'<Cell><Data ss:Type="'+type+'">'+escape(value)+'</Data></Cell>';
+  const row=(label,value,type="String")=>"<Row>"+cell(label,"String")+cell(value,type)+"</Row>";
+  const rows=[
+    row("Период с",report.period_start),
+    row("Период по",report.period_end),
+    row("Показатель","Значение"),
+    ...metrics.map(([label,raw,money])=>{
+      const value=money?financeDecimal(raw):String(BigInt(raw));
+      const type=value.replace(/[^0-9]/g,"").length<=15?"Number":"String";
+      return row(label,value,type);
+    })
+  ];
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n'+
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'+
+    '<Worksheet ss:Name="Финансовая сводка"><Table>'+rows.join("")+'</Table></Worksheet></Workbook>';
+}
+function downloadFinanceReport(report, metrics){
+  const url=URL.createObjectURL(new Blob([financeSpreadsheet(report,metrics)],{type:"application/xml;charset=utf-8"}));
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="finance-"+report.period_start+"_"+report.period_end+".xml";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function renderFinanceReport(report, period){
   const box=document.createElement("section");
+  box.className="finance-report";
+  const heading=document.createElement("h2");
+  heading.textContent="Финансовая сводка";
   const controls=document.createElement("label");
+  controls.className="finance-report-controls";
   controls.textContent="Период отчёта ";
   const select=document.createElement("select");
   for(const [key,label] of [["week","Текущая неделя"],["month","Текущий месяц"]]){
@@ -103,19 +140,32 @@ function renderFinanceReport(report, period){
   const displayDate=value=>value.split("-").reverse().join(".");
   date.textContent=displayDate(report.period_start)+" — "+displayDate(report.period_end);
   const list=document.createElement("dl");
-  for(const [label,value] of [
-    ["Доходы",financeReportRubles(report.income_kopecks)],
-    ["Расходы",financeReportRubles(report.expense_kopecks)],
-    ["Доходы минус расходы",financeReportRubles(report.net_kopecks)],
-    ["Переводы",financeReportRubles(report.transfer_kopecks)],
-    ["Ожидают подтверждения",report.pending_count],
-  ]){
+  const metrics=[
+    ["Доходы",report.income_kopecks,true],
+    ["Расходы",report.expense_kopecks,true],
+    ["Доходы минус расходы",report.net_kopecks,true],
+    ["Переводы",report.transfer_kopecks,true],
+    ["Ожидают подтверждения",report.pending_count,false],
+  ];
+  for(const [label,raw,money] of metrics){
     const term=document.createElement("dt"),amount=document.createElement("dd");
     term.textContent=label;
-    amount.textContent=value;
+    amount.textContent=money?financeReportRubles(raw):raw;
     list.append(term,amount);
   }
-  box.append(controls,date,list);
+  const exportControls=document.createElement("div");
+  exportControls.className="finance-report-controls";
+  const excel=document.createElement("button"),print=document.createElement("button");
+  excel.textContent="Скачать для Excel";
+  excel.onclick=()=>downloadFinanceReport(report,metrics);
+  print.textContent="Печать / PDF";
+  print.onclick=()=>{
+    document.body.classList.add("printing-finance");
+    window.addEventListener("afterprint",()=>document.body.classList.remove("printing-finance"),{once:true});
+    window.print();
+  };
+  exportControls.append(excel,print);
+  box.append(heading,controls,date,list,exportControls);
   return box;
 }
 async function finance(){
