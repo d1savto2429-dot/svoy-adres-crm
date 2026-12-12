@@ -175,6 +175,81 @@ function renderFinanceReport(report, period){
   box.append(date,list,exportControls);
   return box;
 }
+function financeBalances(){
+  const section=document.createElement("section"),heading=document.createElement("h2");
+  heading.textContent="Балансы и выплаты";
+  const refresh=document.createElement("button"),content=document.createElement("div"),status=document.createElement("p");
+  refresh.textContent="Показать балансы";
+  status.setAttribute("role","status");
+  refresh.onclick=async()=>{
+    refresh.disabled=true;
+    try{
+      const owner=staffRole==="owner";
+      const [balances,history,partners]=await Promise.all([
+        api("finance_balances"),api("finance_payout_history"),owner?api("finance_partners"):[],
+      ]);
+      if(!section.isConnected||!token)return;
+      content.replaceChildren();
+      status.textContent="";
+      const names=new Map(partners.map(p=>[p.staff_id,p.label]));
+      for(const balance of balances){
+        const article=document.createElement("article"),summary=document.createElement("p");
+        summary.textContent=[
+          owner?names.get(balance.staff_id)||balance.staff_id:"",
+          "Начислено "+financeReportRubles(balance.accrued_kopecks),
+          "Выплачено "+financeReportRubles(balance.paid_kopecks),
+          "Авансы "+financeReportRubles(balance.advance_kopecks),
+          "Доступно "+financeReportRubles(balance.available_kopecks),
+        ].filter(Boolean).join(" · ");
+        article.append(summary);
+        if(owner&&BigInt(balance.available_kopecks)>0n){
+          const form=document.createElement("form");
+          form.innerHTML='<label>Операция <select name="kind"><option value="payout">Выплата</option><option value="advance">Аванс</option></select></label> <label>Сумма, ₽ <input name="amount" inputmode="decimal" required></label> <button>Записать</button>';
+          const button=form.querySelector("button");
+          let pending;
+          form.onsubmit=async event=>{
+            event.preventDefault();
+            if(button.disabled)return;
+            const fields=new FormData(form),amount=financeAmount(fields.get("amount")),kind=fields.get("kind");
+            if(amount===null||BigInt(amount)>BigInt(balance.available_kopecks)){
+              status.textContent="Укажите сумму в пределах доступного остатка.";
+              return;
+            }
+            if(!confirm("Записать фактически выданную сумму?"))return;
+            if(pending?.amount!==amount||pending?.kind!==kind)pending={amount,kind,id:crypto.randomUUID()};
+            button.disabled=true;
+            try{
+              await api("finance_payout_post",{request_id:pending.id,staff_id:balance.staff_id,kind,amount_kopecks:amount});
+              if(section.isConnected&&token){
+                await refresh.onclick();
+                status.textContent="Операция записана.";
+              }
+            }catch(error){if(section.isConnected&&token)status.textContent=error.message;}
+            finally{button.disabled=false;}
+          };
+          article.append(form);
+        }
+        content.append(article);
+      }
+      const list=document.createElement("ul");
+      for(const entry of history){
+        const row=document.createElement("li");
+        row.textContent=[
+          entry.payout_kind==="advance"?"Аванс":"Выплата",
+          owner?names.get(entry.staff_id)||entry.staff_id:"",
+          financeReportRubles(entry.amount_kopecks),
+          new Date(entry.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),
+        ].filter(Boolean).join(" · ");
+        list.append(row);
+      }
+      if(history.length)content.append(list);
+      if(!balances.length)status.textContent="Начислений пока нет.";
+    }catch(error){if(section.isConnected&&token)status.textContent=error.message;}
+    finally{refresh.disabled=false;}
+  };
+  section.append(heading,refresh,content,status);
+  return section;
+}
 function financeShares(){
   const section=document.createElement("section"),heading=document.createElement("h2");
   heading.textContent="Распределение прибыли";
@@ -464,7 +539,7 @@ async function finance(){
     };
     $("rows").replaceChildren(renderFinanceReport(report,period),form);
     if(staffRole==="owner")$("rows").append(financePlans(),financeMonthClose(),financeClosedMonths());
-    $("rows").append(financeShares());
+    $("rows").append(financeShares(),financeBalances());
     if(!operations.length)$("rows").append("Операций пока нет");
     const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
     const reversedIds=new Set(operations.map(entry=>entry.reversal_of).filter(Boolean));
@@ -495,7 +570,7 @@ async function finance(){
         }
         article.append(actions);
       }
-      if(staffRole==="owner"&&entry.decision==="approved"&&!entry.reversal_of&&!reversedIds.has(entry.id)){
+      if(staffRole==="owner"&&entry.decision==="approved"&&!entry.reversal_of&&!entry.crm_finance_payouts?.operation_id&&!reversedIds.has(entry.id)){
         const button=document.createElement("button");
         button.textContent="Сторнировать";
         button.onclick=async()=>{
