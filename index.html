@@ -172,12 +172,24 @@ async function documents(){
       application:apps.map(row=>({id:row.id,label:[row.service,row.clients?.full_name,row.status].filter(Boolean).join(" · ")})),
       property:properties.map(row=>({id:row.id,label:[row.title,row.address].filter(Boolean).join(" · ")})),
     };
-    $("rows").replaceChildren(documentFileForm(null,labels));
+    const refresh=document.createElement("button");
+    refresh.textContent="Обновить результаты проверки";
+    refresh.onclick=documents;
+    $("rows").replaceChildren(documentFileForm(null,labels),refresh);
     for(const doc of files){
       const article=document.createElement("article"),title=document.createElement("h3");
       title.textContent=doc.title;
       article.append(title);
       for(const file of [...doc.versions].sort((a,b)=>b.version_no-a.version_no)){
+        if(file.scan_state!=="clean"){
+          const state=document.createElement("p");
+          const status=file.scan_reason==="infected"?"заблокирован антивирусом":
+            file.scan_reason==="invalid_file"?"тип или размер не прошёл проверку":
+            file.scan_state==="error"?"проверка недоступна":file.scan_reason==="scan_error"?"ожидает повторной проверки":"в карантине";
+          state.textContent="Версия "+file.version_no+" · "+file.file_name+" · "+status;
+          article.append(state);
+          continue;
+        }
         const download=document.createElement("button");
         download.textContent="Скачать версию "+file.version_no+" · "+file.file_name;
         download.onclick=async()=>{
