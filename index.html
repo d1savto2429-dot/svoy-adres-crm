@@ -1478,6 +1478,7 @@ function addClientMeetingControl(article,task){
 async function calendar(){const version=++requestVersion;try{const [tasks,apps]=await Promise.all([api("tasks"),api("apps")]);if(version!==requestVersion||!token)return;mode="tasks";for(const id of ["apps","clients","properties","merges","finance","documents","staff"])$(id).removeAttribute("aria-current");$("calendar").setAttribute("aria-current","page");$("heading").textContent="Календарь и задачи";$("stats").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=false;$("taskapp").replaceChildren(new Option("Без заявки",""));for(const a of apps)$("taskapp").append(new Option(a.service+" — "+a.status,a.id));$("rows").replaceChildren();const trash=document.createElement("button");trash.textContent="Корзина задач";trash.onclick=async()=>{trash.disabled=true;try{const records=await api("task_trash_list");if(!trash.isConnected||!token)return;const d=document.createElement("dialog"),h=document.createElement("h2"),msg=document.createElement("p");h.textContent="Корзина задач";d.append(h);if(!records.length)d.append("Корзина пуста");for(const t of records){const p=document.createElement("p"),b=document.createElement("button");p.textContent=t.title+" · Удалено "+new Date(t.deleted_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"});b.textContent="Восстановить";b.onclick=async()=>{b.disabled=true;try{await api("task_restore",{id:t.id});if(d.open)d.close();if(token&&mode==="tasks")await calendar()}catch(e){msg.textContent=e.message;b.disabled=false}};d.append(p,b)}const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(msg,close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(trash.isConnected&&token)$("message").textContent=e.message}finally{trash.disabled=false}};$("rows").append(trash);for(const t of tasks){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[t.title,t.private?"Личная задача":"Общая задача",({daily:"Ежедневно",weekly:"Еженедельно",monthly:"Ежемесячно"})[t.recurrence],t.reminder_minutes==null?"":t.reminder_minutes===0?"Напоминание в момент задачи":"Напоминание за "+t.reminder_minutes+" мин",new Date(t.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),t.location,t.applications?.property?.title,t.applications?.service,t.completed_at?"Выполнено":Date.parse(t.due_at)<Date.now()?"Просрочено":"Запланировано"].filter(Boolean).join("\n");a.append(p);addClientMeetingControl(a,t);if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});await calendar()}catch(e){$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&token)await calendar()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}$("message").textContent=""}catch(e){$("message").textContent=e.message}}$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
 function initAgencyIntake(){
   const tenantDocuments=document.querySelector("main").hasAttribute("data-tenant-documents");
+  const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
   };
@@ -1635,6 +1636,62 @@ function initAgencyIntake(){
     const controls=create("div"),rows=create("div"),notice=create("p");
     notice.setAttribute("role","status");content.append(controls,notice,rows);
     const refresh=button("Обновить документы",()=>void load());controls.append(refresh);
+    let submitting=false;
+    function uploader(parent){
+      const form=create("form"),title=create("input"),file=create("input"),submit=create("button",
+        parent?"Проверить новую версию":"Загрузить документ");
+      title.required=true;title.maxLength=200;file.type="file";file.required=true;
+      file.accept=Object.keys(documentTypes).map(ext=>"."+ext).join(",");
+      if(!parent)form.append(label("Название документа",title));
+      form.append(label("Файл до 20 МБ",file),submit);
+      let attempt;
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if(!live()||submitting)return;
+        const chosen=file.files[0],name=(parent?.title||title.value).trim();
+        const ext=chosen?.name.split(".").at(-1).toLowerCase();
+        const mime=Object.hasOwn(documentTypes,ext)?documentTypes[ext]:"";
+        if(!mime||!chosen.size||chosen.size>20971520||!name){
+          notice.textContent="Выберите PDF, Word, Excel или фотографию размером до 20 МБ.";return;
+        }
+        const session=token,current=()=>live()&&session===token&&form.isConnected;
+        submitting=submit.disabled=refresh.disabled=title.disabled=file.disabled=true;
+        notice.textContent="Загружаю файл…";
+        try{
+          if(attempt?.file!==chosen||attempt?.title!==name)attempt={file:chosen,title:name,id:crypto.randomUUID()};
+          const input={application_id:record.id,title:name,id:parent?.document_id??null,
+            request_id:attempt.id,name:chosen.name,mime,size:chosen.size};
+          const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(60000)]);
+          const prepared=await scoped("tenant_document_reserve",id,input,signal);
+          if(!current())return;
+          const url=new URL(prepared.url);
+          const isUuid=v=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+          const nodes=String(prepared.object_path).split("/");
+          if(url.origin!==tenantUploads||url.username||url.password||url.search||url.hash||nodes.length!==2||!nodes.every(isUuid)||
+             nodes[0]!==prepared.document_id||!Number.isInteger(prepared.version_no)||prepared.version_no<1||
+             url.pathname!=="/storage/v1/object/crm-documents/"+prepared.object_path||typeof prepared.apikey!=="string")
+            throw Error("Invalid upload destination");
+          if(!prepared.uploaded){
+            const result=await fetch(url,{method:"POST",headers:{apikey:prepared.apikey,Authorization:"Bearer "+session,"Content-Type":mime},
+              body:chosen,redirect:"error",cache:"no-store",signal});
+            if(!result.ok&&![400,409].includes(result.status))throw Error("Upload not confirmed");
+          }
+          if(!current())return;
+          const result=await scoped("tenant_document_confirm",id,{id:prepared.document_id,version:prepared.version_no},signal);
+          if(!current())return;
+          if(result?.ok!==true)throw Error("Upload not confirmed");
+          form.reset();attempt=undefined;
+          notice.textContent="Файл принят и ожидает антивирусной проверки.";
+          await load();
+        }catch(error){
+          if(current())notice.textContent=error.status===404?"Нет доступа к этой заявке или документу.":
+            "Загрузка не подтверждена. Повторите с тем же файлом.";
+        }finally{submitting=submit.disabled=refresh.disabled=title.disabled=file.disabled=false;}
+      };
+      return form;
+    }
+    if(tenantUploads)controls.prepend(uploader(null));
+
     async function load(){
       refresh.disabled=true;rows.replaceChildren();status.textContent="Загружаю документы…";
       try{
@@ -1642,6 +1699,7 @@ function initAgencyIntake(){
         if(!live())return;
         if(!Array.isArray(list))throw Error("Некорректный список");
         status.textContent=list.length?"":"Документов пока нет.";
+        const seen=new Set();
         for(const v of list){
           const card=create("article");
           card.append(create("h3",v.title),create("p",v.file_name+" · Версия "+v.version_no),
@@ -1680,6 +1738,11 @@ function initAgencyIntake(){
             });
             card.append(create("p",v.shared?"Доступен клиенту":"Закрыт для клиента"),download,change);
           }
+          if(tenantUploads&&!seen.has(v.document_id)){
+            const add=button("Новая версия",()=>{const form=uploader(v);card.append(form);add.remove();});
+            card.append(add);
+          }
+          seen.add(v.document_id);
           rows.append(card);
         }
       }catch{if(live())status.textContent="Не удалось загрузить документы.";}
