@@ -735,7 +735,8 @@ async function finance(){
       if(amount===null||!description){$("message").textContent="Укажите сумму в рублях и описание.";return;}
       const kind=fields.get("kind"), fingerprint=JSON.stringify([kind,amount,description]);
       if(pending?.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
-      submit.disabled=true;
+      const controls=[...form.elements];
+      for(const control of controls)control.disabled=true;
       try{
         await api("finance_submit",{request_id:pending.id,kind,amount_kopecks:amount,description});
         pending=null;
@@ -752,7 +753,7 @@ async function finance(){
           ?"Не удалось подтвердить запись операции. Проверьте соединение и повторите отправку без изменения данных."
           :error.message;
       }
-      finally{submit.disabled=false;}
+      finally{for(const control of controls)control.disabled=false;}
     };
     $("rows").replaceChildren(renderFinanceReport(report,period),form);
     if(staffRole==="owner")$("rows").append(financePlans(),financeMonthClose(),financeClosedMonths());

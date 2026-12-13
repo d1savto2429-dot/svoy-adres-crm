@@ -121,7 +121,9 @@ test("owner prepares and separately confirms the selected month in CRM", async t
   assert.match(doc.getElementById("message").textContent, /Укажите сумму/);
   amount.value = "123,45";
   submitOperation();
+  assert.ok([...operationForm.elements].every(field => field.disabled));
   await until(() => operations.length === 1 && !operationForm.querySelector("button").disabled);
+  assert.ok([...operationForm.elements].every(field => !field.disabled));
   assert.match(doc.getElementById("message").textContent, /повторите отправку без изменения данных/);
   amount.value = "123.45";
   submitOperation();
