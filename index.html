@@ -1012,10 +1012,40 @@ function addApplicationContact(article,item){
   };
   article.append(mark);
 }
+function propertyPhotoForm(item){
+  const form=document.createElement("form");
+  form.innerHTML='<label>Фото объявления <input name="photo" type="file" accept="image/jpeg" required></label> <label>Место в галерее <select name="slot"><option value="1">1 · обложка</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label> <button>Загрузить JPEG</button><p role="status"></p>';
+  const button=form.querySelector("button"),notice=form.querySelector("p");
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(button.disabled)return;
+    const file=form.elements.photo.files[0],slot=form.elements.slot.value;
+    if(!file||file.type!=="image/jpeg"||file.size>5*1024*1024){
+      notice.textContent="Выберите JPEG до 5 МиБ.";
+      return;
+    }
+    if(item.published_at&&!confirm("Добавить фотографию в опубликованное объявление?"))return;
+    button.disabled=true;
+    notice.textContent="Загружаем фото…";
+    try{
+      const response=await fetch("/crm-property-photo/"+encodeURIComponent(item.id)+"/"+slot,{
+        method:"PUT",headers:{"Content-Type":"image/jpeg",Authorization:"Bearer "+token},
+        body:file,redirect:"error",signal:AbortSignal.timeout(60000),
+      });
+      if(response.status===409){notice.textContent="Это место уже занято. Выберите другое.";return;}
+      if(!response.ok)throw Error();
+      notice.textContent="Фото загружено.";
+      form.reset();
+    }catch{notice.textContent="Не удалось загрузить фото. Проверьте соединение и права доступа.";}
+    finally{button.disabled=false;}
+  };
+  return form;
+}
 function addPropertyPublication(article,item){
   const state=document.createElement("p");
   state.textContent=item.published_at?"Опубликован на сайте":"Скрыт с сайта";
   article.append(state);
+  if(staffRole==="owner"&&location.origin!=="https://d1savto2429-dot.github.io")article.append(propertyPhotoForm(item));
   if(staffRole!=="owner"||item.status!=="active")return;
   const button=document.createElement("button");
   const publish=!item.published_at;
