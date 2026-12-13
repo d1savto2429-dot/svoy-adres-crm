@@ -1,5 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Свой Адрес — CRM</title><style>[hidden]{display:none!important}body{font:16px system-ui;background:#f1f5f9;color:#172b3a;margin:0}main{max-width:900px;margin:auto;padding:24px}section,article{background:white;border-radius:12px;padding:20px;margin:12px 0}input,button{font:inherit;padding:12px;margin:5px 0;border-radius:8px;border:1px solid #bac7ce}input{box-sizing:border-box;width:100%}button{background:#164e63;color:white;cursor:pointer}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:8px}article{border:1px solid #dbe4ea}button{border:0}h1{letter-spacing:-1px}#stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}#stats div{background:#e6f0f4;padding:16px;border-radius:10px}#stats strong{display:block;font-size:28px}select{font:inherit;padding:10px;max-width:100%}body{background:#edf3f5}main{max-width:1180px}#panel{padding:24px}#rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}#rows article{margin:0;box-shadow:0 2px 8px #172b3a0a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0e7490;outline-offset:2px}button:disabled{opacity:.55;cursor:wait}#stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}#message{color:#92400e}nav button[aria-current="page"]{background:#0e7490}#logout{background:#475569} @media(max-width:600px){main{padding:12px}#panel{padding:14px}nav button{flex:1 1 40%}}dialog{border:1px solid #bac7ce;border-radius:12px;width:min(90vw,480px);box-sizing:border-box}dialog::backdrop{background:#172b3a80}dialog label{display:block}dialog select{width:100%}dialog{max-height:85vh;overflow:auto}.private-task{display:flex;align-items:center;gap:8px}.private-task input{width:auto}@media print{body.printing-finance main *{visibility:hidden}body.printing-finance .finance-report-print-target{position:absolute;inset:0 auto auto 0;width:100%;margin:0}body.printing-finance .finance-report-print-target,body.printing-finance .finance-report-print-target *{visibility:visible}body.printing-finance .finance-report-print-target .finance-report-controls{display:none}}.property-photo-preview{display:block;width:100%;max-height:45vh;object-fit:contain;border-radius:8px}.property-photo-list{padding-left:22px}.property-photo-list li{padding:8px 0;border-bottom:1px solid #dbe4ea}.property-photo-list button{margin-right:5px;padding:8px}dialog textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;margin-top:5px;border:1px solid #bac7ce;border-radius:8px}
 .agency-preview{font-weight:600;color:#42586b}
+.agency-property,.agency-property h3,.property-photo-list li{min-width:0;overflow-wrap:anywhere}
+.property-photo-list button{white-space:normal;max-width:100%}
 .agency-select{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:12px 0}
 .agency-field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .agency-field input,.agency-field select,.agency-field textarea{max-width:100%;margin:0}
@@ -1464,7 +1466,8 @@ function addPropertyPhotos(article,item){
   open.onclick=()=>openPropertyPhotoDialog(item);
   article.append(open);
 }
-function openPropertyPhotoDialog(item){
+function openPropertyPhotoDialog(item,scope){
+  if(scope&&!scope.live())return;
   const activeToken=token;
   const d=document.createElement("dialog"),h=document.createElement("h2"),form=document.createElement("form"),
     input=document.createElement("input"),label=document.createElement("label"),hint=document.createElement("p"),
@@ -1477,19 +1480,29 @@ function openPropertyPhotoDialog(item){
   close.type="button";close.textContent="Закрыть";
   note.setAttribute("role","status");note.setAttribute("aria-live","polite");
   list.className="property-photo-list";image.className="property-photo-preview";image.alt="Предпросмотр фотографии";image.hidden=true;
-  form.append(label,add);d.append(h,hint,form,note,image,list,close);
+  form.append(label,add);d.append(h);
+  if(scope){
+    const caption=document.createElement("p");caption.textContent=scope.name+" · "+item.title;d.append(caption);
+  }
+  d.append(hint,form,note,image,list,close);
   document.body.append(d);
   let busy=false,blob="",attempt="",chosen=null;
   const route="/crm-photo/"+item.id;
-  const current=()=>d.open&&d.isConnected&&token===activeToken&&!!token;
+  const current=()=>d.open&&d.isConnected&&token===activeToken&&!!token&&(!scope||scope.live());
   const clearImage=()=>{
     if(blob)URL.revokeObjectURL(blob);
     blob="";image.removeAttribute("src");image.hidden=true;
   };
-  d.addEventListener("close",()=>{clearImage();d.remove();},{once:true});
+  function cleanup(){
+    clearImage();chosen=null;attempt="";input.value="";
+    scope?.signal.removeEventListener("abort",cleanup);
+  }
+  scope?.signal.addEventListener("abort",cleanup,{once:true});
+  d.addEventListener("close",()=>{cleanup();d.remove();},{once:true});
   close.onclick=()=>d.close();
   input.onchange=()=>{chosen=input.files[0]??null;attempt=chosen?crypto.randomUUID():"";};
   async function request(suffix="",options={}){
+    if(scope)return scope.request(route+suffix,options,current);
     const r=await fetch(route+suffix,{...options,headers:{Authorization:"Bearer "+activeToken,...(options.headers||{})},
       redirect:"error",cache:"no-store"});
     if(!r.ok){
@@ -1519,7 +1532,8 @@ function openPropertyPhotoDialog(item){
   }
   async function refresh(){
     const rows=await (await request()).json();
-    if(!Array.isArray(rows)||!current())return;
+    if(!current())return;
+    if(!Array.isArray(rows))throw Error("Не удалось получить список фотографий.");
     list.replaceChildren();
     if(!rows.length){const empty=document.createElement("li");empty.textContent="Фотографии ещё не загружены.";list.append(empty);}
     rows.forEach((row,index)=>{
@@ -1529,10 +1543,13 @@ function openPropertyPhotoDialog(item){
       li.append(text,control("Посмотреть",()=>execute(async()=>{
         const result=await request(suffix),bytes=await result.blob();
         if(!current())return;
-        clearImage();blob=URL.createObjectURL(bytes);image.src=blob;image.hidden=false;
+        clearImage();
+        if(bytes.type!=="image/jpeg"||!bytes.size||bytes.size>5*1024*1024)throw Error("Не удалось открыть фотографию.");
+        blob=URL.createObjectURL(bytes);image.src=blob;image.hidden=false;
       })));
       const edit=(label,action,disabled)=>control(label,()=>execute(async()=>{
-        await request(suffix,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,expected_position:row.sort_index})});
+        const result=await request(suffix,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,expected_position:row.sort_index})});
+        if((await result.json().catch(()=>null))?.ok!==true)throw Error("Изменения не подтверждены. Обновите список фотографий.");
         if(!current())return;
         note.textContent="Настройки фото сохранены.";
         await refresh().catch(()=>{if(current())note.textContent="Настройки сохранены. Закройте и откройте фотографии для обновления списка.";});
@@ -1913,6 +1930,8 @@ if(!t.completed_at){const b=document.createElement("button");b.textContent="Вы
 function initAgencyIntake(){
   const tenantDocuments=document.querySelector("main").hasAttribute("data-tenant-documents");
   const tenantTasks=document.querySelector("main").hasAttribute("data-tenant-tasks");
+  const tenantPhotos=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
+  let propertyView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -1935,7 +1954,9 @@ function initAgencyIntake(){
   const workspace=create("div");workspace.className="agency-select";
   workspace.append(chooseLabel,summary);
   const tasksTab=tenantTasks?button("Задачи",()=>show("tasks")):null;
-  nav.replaceChildren(signOut,appsTab,clientsTab,...(tasksTab?[tasksTab]:[]),refresh);
+  const propertiesTab=tenantPhotos?button("Недвижимость",()=>show("properties")):null;
+  if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
+  nav.replaceChildren(signOut,appsTab,clientsTab,...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -1949,15 +1970,19 @@ function initAgencyIntake(){
     choose.replaceChildren(...teams.map(row=>new Option(row.agencies.name,row.agency_id)));
     choose.value=agency;
     summary.textContent=preferred()?.role==="owner"?"Владелец":"Риелтор";
+    if(propertiesTab)propertiesTab.hidden=preferred()?.role!=="owner";
   }
   function clearView(){
     generation++;
+    propertyView?.abort();propertyView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
   function leave(message=""){
     clearTimeout(timer);
     teams=[];agency="";section="applications";choose.replaceChildren();checking=false;
+    summary.textContent="";
+    if(propertiesTab)propertiesTab.hidden=true;
     clearView();closeSession(message);
   }
   function arm(){
@@ -1977,9 +2002,14 @@ function initAgencyIntake(){
       if(!preferred()||preferred()?.role!==previous?.role){
         clearView();
         agency=preferred()?.agency_id||teams[0].agency_id;
-        updateChooser();await show("applications");
+        updateChooser();await show("applications","Права доступа изменились. Проверьте выбранное агентство.");
       }else updateChooser();
-    }catch(error){if(!token)leave(error.message);}
+    }catch(error){
+      if(!token)leave(error.message);
+      else if(session===token&&section==="properties"){
+        clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
+      }
+    }
     finally{checking=false;if(token===session)arm();}
   }
   window.addEventListener("focus",()=>void verifyAccess());
@@ -2303,17 +2333,62 @@ function initAgencyIntake(){
     }
     $("message").textContent=notice;
   }
+  async function showProperties(id,view){
+    const uuid=value=>typeof value==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+    if(!tenantPhotos||!uuid(id)||preferred()?.role!=="owner")throw Error("Нет доступа к фотографиям.");
+    const session=token,controller=new AbortController();
+    propertyView=controller;
+    const live=()=>view===generation&&section==="properties"&&agency===id&&preferred()?.role==="owner"&&session===token&&!!token;
+    // The chosen agency is a scope, never a permission. The host rechecks membership on each call.
+    async function request(path,options={},active=live){
+      if(!active())throw Error("Раздел закрыт.");
+      let r;
+      try{
+        r=await fetch(path,{...options,signal:controller.signal,cache:"no-store",redirect:"error",mode:"same-origin",
+          headers:{...options.headers,Authorization:"Bearer "+session,"X-Agency-Id":id}});
+      }catch{throw Error("Нет ответа сервера. Повторите попытку.");}
+      if(!active())throw Error("Раздел закрыт.");
+      if(r.ok)return r;
+      if(r.status===401)leave(sessionClosed);
+      if(r.status===403||r.status===404){
+        clearView();
+        $("message").textContent=r.status===403?"Нет доступа к фотографиям. Проверьте выбранное агентство.":"Объект или фото недоступны. Обновите список.";
+        if(r.status===403)void verifyAccess();
+      }
+      const hints={409:"Не удалось сохранить изменение. Проверьте порядок фото и лимиты: 6 на сайте, 24 у объекта.",
+        413:"Размер JPEG не должен превышать 5 МиБ.",415:"Выберите файл JPEG.",422:"Не удалось прочитать JPEG. Выберите другое фото.",
+        429:"Слишком много загрузок. Попробуйте позже."};
+      throw Error(hints[r.status]||"Действие не подтверждено. Повторите попытку.");
+    }
+    const records=await (await request("/crm-photo")).json();
+    if(!live())return;
+    if(!Array.isArray(records)||!records.every(row=>uuid(row?.id)&&typeof row.title==="string"))throw Error("Некорректный список.");
+    const scope={live,request,signal:controller.signal,name:preferred().agencies.name};
+    if(!records.length)$("rows").append(create("p","В агентстве пока нет активных объектов."));
+    for(const row of records){
+      const card=create("article");card.className="agency-property";
+      card.append(create("h3",row.title));
+      if(row.address)card.append(create("p",row.address));
+      card.append(create("p",row.published_at?"Опубликован на сайте":"Скрыт с сайта"),
+        button("Фотографии",()=>openPropertyPhotoDialog(row,scope)));
+      $("rows").append(card);
+    }
+    $("message").textContent="";
+  }
   async function show(kind,notice=""){
     if(!token||!preferred())return;
+    if(kind==="properties"&&(!propertiesTab||preferred().role!=="owner"))return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":"Заявки агентства";
+    $("heading").textContent=kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
+    if(propertiesTab)propertiesTab.setAttribute("aria-current",kind==="properties"?"page":"false");
     $("message").textContent="Загружаю...";
     try{
       if(kind==="tasks"){await showTasks(id,view,notice);return;}
+      if(kind==="properties"){await showProperties(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
         scoped(kind==="clients"?"tenant_clients":"tenant_applications",id),
         kind==="applications"?scoped("tenant_clients",id):[],
