@@ -199,9 +199,13 @@ async function documents(){
           try{
             const info=await api("document_download",{id:doc.id,version:file.version_no});
             if(token!==session||!article.isConnected)return;
-            const response=await fetch(info.url,{headers:{apikey:info.key,Authorization:"Bearer "+session},cache:"no-store"});
-            if(!response.ok)throw Error("Файл недоступен.");
-            const blob=await response.blob();
+            const response=await fetch(info.url,{
+              headers:{apikey:info.key,Authorization:"Bearer "+session},
+              cache:"no-store",redirect:"error",signal:AbortSignal.timeout(60000),
+            }).catch(()=>{throw Error("Не удалось скачать файл. Попробуйте позже.");});
+            if([401,403,404].includes(response.status))throw Error("Файл недоступен.");
+            if(!response.ok)throw Error("Не удалось скачать файл. Попробуйте позже.");
+            const blob=await response.blob().catch(()=>{throw Error("Не удалось скачать файл. Попробуйте позже.");});
             if(token!==session||!article.isConnected)return;
             const url=URL.createObjectURL(blob),link=document.createElement("a");
             link.href=url;
