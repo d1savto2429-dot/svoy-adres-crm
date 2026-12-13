@@ -6,6 +6,7 @@ import {JSDOM} from "jsdom";
 test("owner prepares and separately confirms the selected month in CRM", async t => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const calls = [];
+  const operations = [];
   let download;
   let printedReport;
   const archive = {
@@ -32,6 +33,11 @@ test("owner prepares and separately confirms the selected month in CRM", async t
         income_kopecks: "10001", expense_kopecks: "2000", net_kopecks: "8001",
         transfer_kopecks: "0", pending_count: "0",
       });
+      if (payload.action === "finance_submit") {
+        operations.push(payload);
+        if (operations.length === 1) throw new TypeError("fixture connection interrupted");
+        return Response.json({id: "saved"});
+      }
       if (payload.action === "finance_list") return Response.json([
         {id: "original", kind: "income", amount_kopecks: 999999999999, decision: "approved"},
         {id: "reversal", kind: "income", amount_kopecks: 999999999999, decision: "approved", reversal_of: "original"},
@@ -103,4 +109,22 @@ test("owner prepares and separately confirms the selected month in CRM", async t
   reportButton("Печать / PDF").click();
   assert.match(printedReport, /01\.11\.2026 — 30\.11\.2026/);
   assert.equal(doc.body.classList.contains("printing-finance"), false);
+
+  const operationForm = doc.querySelector("#rows > form");
+  const amount = operationForm.elements.amount;
+  const submitOperation = () => operationForm.dispatchEvent(new ui.window.Event("submit", {cancelable: true}));
+  operationForm.elements.description.value = "Проверка повтора";
+  amount.value = "123,456";
+  submitOperation();
+  assert.equal(operations.length, 0);
+  assert.match(doc.getElementById("message").textContent, /Укажите сумму/);
+  amount.value = "123,45";
+  submitOperation();
+  await until(() => operations.length === 1 && !operationForm.querySelector("button").disabled);
+  amount.value = "123.45";
+  submitOperation();
+  await until(() => !operationForm.isConnected);
+  assert.equal(operations[0].amount_kopecks, 12345);
+  assert.match(operations[0].request_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(operations, [operations[0], operations[0]]);
 });
