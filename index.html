@@ -582,7 +582,12 @@ function financePlans(){
                 await finance();
                 if(mode==="finance"&&token)$("message").textContent="Оплата записана в финансовый журнал.";
               }
-            }catch(error){if(section.isConnected&&token)status.textContent=error.message;}
+            }catch(error){
+              if(section.isConnected&&token)status.textContent=error.status===409
+                ?"Проверьте журнал и обновите список: расход уже мог быть оплачен."
+                :error.status===403?"Оплату может записать только владелец."
+                :"Оплата не подтверждена в интерфейсе. Повторите с той же суммой.";
+            }
             finally{pay.disabled=false;}
           };
           line.append(" ",pay);
