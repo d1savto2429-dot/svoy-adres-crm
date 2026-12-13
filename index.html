@@ -1477,6 +1477,7 @@ function addClientMeetingControl(article,task){
 }
 async function calendar(){const version=++requestVersion;try{const [tasks,apps]=await Promise.all([api("tasks"),api("apps")]);if(version!==requestVersion||!token)return;mode="tasks";for(const id of ["apps","clients","properties","merges","finance","documents","staff"])$(id).removeAttribute("aria-current");$("calendar").setAttribute("aria-current","page");$("heading").textContent="Календарь и задачи";$("stats").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=false;$("taskapp").replaceChildren(new Option("Без заявки",""));for(const a of apps)$("taskapp").append(new Option(a.service+" — "+a.status,a.id));$("rows").replaceChildren();const trash=document.createElement("button");trash.textContent="Корзина задач";trash.onclick=async()=>{trash.disabled=true;try{const records=await api("task_trash_list");if(!trash.isConnected||!token)return;const d=document.createElement("dialog"),h=document.createElement("h2"),msg=document.createElement("p");h.textContent="Корзина задач";d.append(h);if(!records.length)d.append("Корзина пуста");for(const t of records){const p=document.createElement("p"),b=document.createElement("button");p.textContent=t.title+" · Удалено "+new Date(t.deleted_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"});b.textContent="Восстановить";b.onclick=async()=>{b.disabled=true;try{await api("task_restore",{id:t.id});if(d.open)d.close();if(token&&mode==="tasks")await calendar()}catch(e){msg.textContent=e.message;b.disabled=false}};d.append(p,b)}const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(msg,close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(trash.isConnected&&token)$("message").textContent=e.message}finally{trash.disabled=false}};$("rows").append(trash);for(const t of tasks){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[t.title,t.private?"Личная задача":"Общая задача",({daily:"Ежедневно",weekly:"Еженедельно",monthly:"Ежемесячно"})[t.recurrence],t.reminder_minutes==null?"":t.reminder_minutes===0?"Напоминание в момент задачи":"Напоминание за "+t.reminder_minutes+" мин",new Date(t.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),t.location,t.applications?.property?.title,t.applications?.service,t.completed_at?"Выполнено":Date.parse(t.due_at)<Date.now()?"Просрочено":"Запланировано"].filter(Boolean).join("\n");a.append(p);addClientMeetingControl(a,t);if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});await calendar()}catch(e){$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&token)await calendar()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}$("message").textContent=""}catch(e){$("message").textContent=e.message}}$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
 function initAgencyIntake(){
+  const tenantDocuments=document.querySelector("main").hasAttribute("data-tenant-documents");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
   };
@@ -1625,6 +1626,67 @@ function initAgencyIntake(){
       }
     }catch(error){if(d.open&&token)status.textContent=errorOf(error,"Не удалось загрузить историю.");}
   }
+  async function documents(id,record,view){
+    const {d,content,status}=dialog("Документы заявки");
+    const abort=new AbortController();
+    d.addEventListener("close",()=>abort.abort(),{once:true});
+    const live=()=>d.open&&view===generation&&!!token;
+    const caption={clean:"Проверен",rejected:"Не прошёл проверку",pending:"В карантине",error:"Ошибка проверки"};
+    const controls=create("div"),rows=create("div"),notice=create("p");
+    notice.setAttribute("role","status");content.append(controls,notice,rows);
+    const refresh=button("Обновить документы",()=>void load());controls.append(refresh);
+    async function load(){
+      refresh.disabled=true;rows.replaceChildren();status.textContent="Загружаю документы…";
+      try{
+        const list=await scoped("tenant_document_list",id,{application_id:record.id},abort.signal);
+        if(!live())return;
+        if(!Array.isArray(list))throw Error("Некорректный список");
+        status.textContent=list.length?"":"Документов пока нет.";
+        for(const v of list){
+          const card=create("article");
+          card.append(create("h3",v.title),create("p",v.file_name+" · Версия "+v.version_no),
+            create("p",caption[v.scan_state]||"Статус проверки неизвестен"));
+          if(v.scan_state==="clean"){
+            const download=button("Скачать",async()=>{
+              if(!live()||download.disabled)return;
+              download.disabled=true;notice.textContent="";
+              const session=token;
+              try{
+                const r=await fetch("/crm-api",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session},
+                  body:JSON.stringify({action:"tenant_document_download",agency_id:id,id:v.document_id,version:v.version_no}),
+                  cache:"no-store",redirect:"error",signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
+                if(!live()||session!==token)return;
+                if(r.status===401){leave(sessionClosed);return;}
+                if(!r.ok||r.headers.get("content-type")!=="application/octet-stream")throw Error("No file");
+                const file=await r.blob();
+                if(!live()||session!==token)return;
+                const url=URL.createObjectURL(file),link=create("a");
+                link.href=url;link.download=v.file_name;content.append(link);link.click();link.remove();
+                setTimeout(()=>URL.revokeObjectURL(url),5000);
+              }catch{if(live())notice.textContent="Не удалось скачать документ. Обновите список и проверьте доступ.";}
+              finally{download.disabled=false;}
+            });
+            const change=button(v.shared?"Закрыть доступ клиенту":"Открыть доступ клиенту",async()=>{
+              if(!live()||change.disabled||!confirm(v.shared?"Закрыть доступ клиента к этой версии?":"Открыть клиенту доступ к этой версии?"))return;
+              refresh.disabled=change.disabled=true;notice.textContent="";
+              try{
+                const result=await scoped("tenant_document_share",id,{id:v.document_id,version:v.version_no,share:!v.shared},abort.signal);
+                if(!live())return;
+                if(result?.ok!==true)throw Error("Share not confirmed");
+                notice.textContent=v.shared?"Доступ клиента закрыт.":"Доступ к этой версии открыт клиенту.";
+                await load();
+              }catch{if(live())notice.textContent="Изменение не подтверждено. Обновите список и проверьте состояние.";}
+              finally{refresh.disabled=change.disabled=false;}
+            });
+            card.append(create("p",v.shared?"Доступен клиенту":"Закрыт для клиента"),download,change);
+          }
+          rows.append(card);
+        }
+      }catch{if(live())status.textContent="Не удалось загрузить документы.";}
+      finally{refresh.disabled=false;}
+    }
+    await load();
+  }
   async function edit(id,record,operation,view){
     const assigning=operation==="assign";
     const {d,content,status}=dialog(assigning?"Назначить ответственного":"Сменить статус");
@@ -1698,6 +1760,7 @@ function initAgencyIntake(){
           if(!closed&&row.assignee_user_id&&(team.role==="owner"||row.assignee_user_id===staffUserId))
             card.append(button("Сменить статус",()=>void edit(id,row,"status",view)));
           card.append(button("История",()=>void history(id,row,view)));
+          if(tenantDocuments&&team.role==="owner")card.append(button("Документы",()=>void documents(id,row,view)));
         }
         $("rows").append(card);
       }
