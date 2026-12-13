@@ -6,7 +6,23 @@ import {JSDOM} from "jsdom";
 test("owner prepares and separately confirms the selected month in CRM", async t => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const calls = [];
+  let download;
+  let printedReport;
+  const archive = {
+    period_start: "2026-11-01", period_end: "2026-11-30",
+    confirmed_at: "2026-12-13T00:00:00Z",
+    income_kopecks: "1000000000000001", expense_kopecks: "2000",
+    net_kopecks: "999999999998001", transfer_kopecks: "0",
+  };
   const ui = new JSDOM(html, {url: "https://crm.example.test/", runScripts: "dangerously", beforeParse(window) {
+    window.Blob = Blob;
+    window.URL.createObjectURL = blob => { download = {blob}; return "blob:finance"; };
+    window.URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = function () { download.fileName = this.download; };
+    window.print = () => {
+      printedReport = window.document.querySelector(".finance-report-print-target")?.textContent;
+      window.dispatchEvent(new window.Event("afterprint"));
+    };
     window.fetch = async (target, options) => {
       assert.equal(target, "/crm-api");
       const payload = JSON.parse(options.body);
@@ -16,6 +32,7 @@ test("owner prepares and separately confirms the selected month in CRM", async t
         income_kopecks: "10001", expense_kopecks: "2000", net_kopecks: "8001",
         transfer_kopecks: "0", pending_count: "0",
       });
+      if (payload.action === "finance_closed_months") return Response.json([archive]);
       if (payload.action === "finance_month_close") {
         calls.push([payload.month, payload.confirm]);
         return Response.json({confirmed_at: payload.confirm ? "2026-12-13T00:00:00Z" : null});
@@ -57,4 +74,25 @@ test("owner prepares and separately confirms the selected month in CRM", async t
   await until(() => notice.textContent === "Месяц закрыт. Итоги сохранены.");
   assert.equal(confirm.disabled, true);
   assert.deepEqual(calls, [["2026-10-01", false], ["2026-11-01", false], ["2026-11-01", true]]);
+
+  const button = name => [...doc.querySelectorAll("button")].find(node => node.textContent === name);
+  button("Загрузить историю").click();
+  const report = () => [...doc.querySelectorAll(".finance-report")].find(
+    node => node.querySelector("h2")?.textContent === "Итоги закрытого месяца");
+  await until(report);
+  const reportButton = name => [...report().querySelectorAll("button")].find(node => node.textContent === name);
+  reportButton("Скачать для Excel").click();
+  assert.equal(download.fileName, "finance-2026-11-01_2026-11-30.xml");
+  const xml = new ui.window.DOMParser().parseFromString(await download.blob.text(), "application/xml");
+  assert.equal(xml.querySelector("parsererror"), null);
+  const cells = [...xml.getElementsByTagNameNS("*", "Data")];
+  const exported = label => cells[cells.findIndex(cell => cell.textContent === label) + 1];
+  assert.equal(exported("Доходы").textContent, "10000000000000.01");
+  assert.equal(exported("Доходы").getAttribute("ss:Type"), "String");
+  assert.equal(exported("Расходы").textContent, "20.00");
+  assert.equal(exported("Доходы минус расходы").textContent, "9999999999980.01");
+  assert.equal(exported("Переводы").textContent, "0.00");
+  reportButton("Печать / PDF").click();
+  assert.match(printedReport, /01\.11\.2026 — 30\.11\.2026/);
+  assert.equal(doc.body.classList.contains("printing-finance"), false);
 });
