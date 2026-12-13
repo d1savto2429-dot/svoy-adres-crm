@@ -746,12 +746,11 @@ async function finance(){
     if(staffRole==="owner")$("rows").append(financePlans(),financeMonthClose(),financeClosedMonths());
     $("rows").append(financeShares(),financeBalances());
     if(!operations.length)$("rows").append("Операций пока нет");
-    const currency=new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB"});
     const reversedIds=new Set(operations.map(entry=>entry.reversal_of).filter(Boolean));
     for(const entry of operations){
       const article=document.createElement("article");
       const summary=document.createElement("p");
-      summary.textContent=[entry.reversal_of?"Корректировка: "+financeKinds[entry.kind]:financeKinds[entry.kind],currency.format((entry.reversal_of?-1:1)*entry.amount_kopecks/100),
+      summary.textContent=[entry.reversal_of?"Корректировка: "+financeKinds[entry.kind]:financeKinds[entry.kind],financeReportRubles(entry.reversal_of ? -BigInt(entry.amount_kopecks) : entry.amount_kopecks),
         entry.crm_finance_payouts?.reversed_at?"Сторнирована":financeDecisions[entry.decision]||"Ожидает подтверждения",entry.description,
         new Date(entry.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join(" · ");
       article.append(summary);

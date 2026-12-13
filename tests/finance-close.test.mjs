@@ -32,6 +32,10 @@ test("owner prepares and separately confirms the selected month in CRM", async t
         income_kopecks: "10001", expense_kopecks: "2000", net_kopecks: "8001",
         transfer_kopecks: "0", pending_count: "0",
       });
+      if (payload.action === "finance_list") return Response.json([
+        {id: "original", kind: "income", amount_kopecks: 999999999999, decision: "approved"},
+        {id: "reversal", kind: "income", amount_kopecks: 999999999999, decision: "approved", reversal_of: "original"},
+      ]);
       if (payload.action === "finance_closed_months") return Response.json([archive]);
       if (payload.action === "finance_month_close") {
         calls.push([payload.month, payload.confirm]);
@@ -54,6 +58,10 @@ test("owner prepares and separately confirms the selected month in CRM", async t
   doc.getElementById("finance").click();
   const section = () => [...doc.querySelectorAll("section")].find(node => node.querySelector("h2")?.textContent === "Закрытие месяца");
   await until(section);
+  const rows = [...doc.querySelectorAll("#rows > article")];
+  const amounts = rows.map(row => row.querySelector("p").textContent.replace(/\s/g, ""));
+  assert.match(amounts[0], /9999999999,99₽/);
+  assert.match(amounts[1], /−9999999999,99₽/);
   const input = section().querySelector("input");
   const [prepare, confirm] = section().querySelectorAll("button");
   const notice = section().querySelector("[role=status]");
