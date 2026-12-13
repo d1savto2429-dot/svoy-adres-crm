@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import test from "node:test";
+import {JSDOM} from "jsdom";
+
+test("owner prepares and separately confirms the selected month in CRM", async t => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const calls = [];
+  const ui = new JSDOM(html, {url: "https://crm.example.test/", runScripts: "dangerously", beforeParse(window) {
+    window.fetch = async (target, options) => {
+      assert.equal(target, "/crm-api");
+      const payload = JSON.parse(options.body);
+      if (payload.action === "login") return Response.json({token: "fixture-token", role: "owner"});
+      if (payload.action === "finance_report") return Response.json({
+        period_start: "2026-12-07", period_end: "2026-12-13",
+        income_kopecks: "10001", expense_kopecks: "2000", net_kopecks: "8001",
+        transfer_kopecks: "0", pending_count: "0",
+      });
+      if (payload.action === "finance_month_close") {
+        calls.push([payload.month, payload.confirm]);
+        return Response.json({confirmed_at: payload.confirm ? "2026-12-13T00:00:00Z" : null});
+      }
+      return Response.json([]);
+    };
+  }});
+  t.after(() => ui.window.close());
+  const doc = ui.window.document;
+  const until = async check => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (check()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.fail(doc.getElementById("message").textContent);
+  };
+  doc.getElementById("form").dispatchEvent(new ui.window.Event("submit", {cancelable: true}));
+  await until(() => doc.getElementById("heading").textContent === "Заявки");
+  doc.getElementById("finance").click();
+  const section = () => [...doc.querySelectorAll("section")].find(node => node.querySelector("h2")?.textContent === "Закрытие месяца");
+  await until(section);
+  const input = section().querySelector("input");
+  const [prepare, confirm] = section().querySelectorAll("button");
+  const notice = section().querySelector("[role=status]");
+  const select = value => {
+    input.value = value;
+    input.dispatchEvent(new ui.window.Event("input"));
+  };
+  select("2026-10");
+  assert.equal(confirm.disabled, true);
+  prepare.click();
+  await until(() => !confirm.disabled);
+  select("2026-11");
+  assert.equal(confirm.disabled, true);
+  confirm.click();
+  prepare.click();
+  await until(() => !confirm.disabled);
+  confirm.click();
+  await until(() => notice.textContent === "Месяц закрыт. Итоги сохранены.");
+  assert.equal(confirm.disabled, true);
+  assert.deepEqual(calls, [["2026-10-01", false], ["2026-11-01", false], ["2026-11-01", true]]);
+});
