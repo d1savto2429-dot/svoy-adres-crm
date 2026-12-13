@@ -35,7 +35,7 @@ test("owner prepares and separately confirms the selected month in CRM", async t
       });
       if (payload.action === "finance_submit") {
         operations.push(payload);
-        if (operations.length === 1) throw new TypeError("fixture connection interrupted");
+        if (operations.length === 1) throw new window.TypeError("fixture connection interrupted");
         return Response.json({id: "saved"});
       }
       if (payload.action === "finance_list") return Response.json([
@@ -121,6 +121,7 @@ test("owner prepares and separately confirms the selected month in CRM", async t
   amount.value = "123,45";
   submitOperation();
   await until(() => operations.length === 1 && !operationForm.querySelector("button").disabled);
+  assert.match(doc.getElementById("message").textContent, /повторите отправку без изменения данных/);
   amount.value = "123.45";
   submitOperation();
   await until(() => !operationForm.isConnected);

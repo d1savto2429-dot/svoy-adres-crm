@@ -739,7 +739,11 @@ async function finance(){
       try{
         await api("finance_submit",{request_id:pending.id,kind,amount_kopecks:amount,description});
         if(form.isConnected&&token)await finance();
-      }catch(error){if(form.isConnected&&token)$("message").textContent=error.message;}
+      }catch(error){
+        if(form.isConnected&&token)$("message").textContent=error instanceof TypeError
+          ?"Не удалось подтвердить запись операции. Проверьте соединение и повторите отправку без изменения данных."
+          :error.message;
+      }
       finally{submit.disabled=false;}
     };
     $("rows").replaceChildren(renderFinanceReport(report,period),form);
