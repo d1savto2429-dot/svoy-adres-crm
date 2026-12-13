@@ -38,6 +38,7 @@ test("owner prepares and separately confirms the selected month in CRM", async t
         if (operations.length === 1) throw new window.TypeError("fixture connection interrupted");
         return Response.json({id: "saved"});
       }
+      if (payload.action === "finance_list" && operations.length === 2) return new Response(null, {status: 503});
       if (payload.action === "finance_list") return Response.json([
         {id: "original", kind: "income", amount_kopecks: 999999999999, decision: "approved"},
         {id: "reversal", kind: "income", amount_kopecks: 999999999999, decision: "approved", reversal_of: "original"},
@@ -124,7 +125,10 @@ test("owner prepares and separately confirms the selected month in CRM", async t
   assert.match(doc.getElementById("message").textContent, /повторите отправку без изменения данных/);
   amount.value = "123.45";
   submitOperation();
-  await until(() => !operationForm.isConnected);
+  await until(() => operations.length === 2 && !operationForm.querySelector("button").disabled);
+  assert.match(doc.getElementById("message").textContent, /Операция записана. Не удалось обновить журнал/);
+  assert.equal(amount.value, "");
+  assert.equal(operationForm.elements.description.value, "");
   assert.equal(operations[0].amount_kopecks, 12345);
   assert.match(operations[0].request_id, /^[0-9a-f-]{36}$/);
   assert.deepEqual(operations, [operations[0], operations[0]]);
