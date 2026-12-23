@@ -1932,6 +1932,8 @@ function initAgencyIntake(){
   const tenantTasks=document.querySelector("main").hasAttribute("data-tenant-tasks");
   const tenantPhotos=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
+  const tenantDealWrite=tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
+  const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   let propertyView,dealView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
@@ -1982,7 +1984,7 @@ function initAgencyIntake(){
   }
   function leave(message=""){
     clearTimeout(timer);
-    teams=[];agency="";section="applications";choose.replaceChildren();checking=false;
+    teams=[];agency="";section="applications";choose.replaceChildren();checking=false;dealCommands.clear();
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     clearView();closeSession(message);
@@ -2037,7 +2039,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      token=result.token;staffUserId=result.user_id;
+      dealCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show("applications");
@@ -2105,11 +2107,18 @@ function initAgencyIntake(){
     if(!tenantDealRead||view!==generation||section!=="applications"||id!==agency||!token||!preferred()||dealView)return;
     const session=token,{d,content,status}=dialog("Сделка по заявке");
     const captions={preparation:"Подготовка",signed:"Подписание отмечено",cancelled:"Отменена",closed:"Завершена"};
-    let serial=0,pending,scope;
+    const commands={open:"Открыть сделку",sign:"Отметить подписание",cancel:"Отменить сделку"};
+    const confirms={open:"Открыть сделку по этой заявке?",sign:"Отметить, что договор подписан сторонами? Это не электронная подпись.",
+      cancel:"Отменить сделку? Это не меняет платежи."};
+    const commandKey=JSON.stringify([staffUserId,id,record.id]);
+    let serial=0,pending,scope,busy=false;
     const live=()=>d.open&&d.isConnected&&view===generation&&id===agency&&section==="applications"&&
       session===token&&!!token&&dealView===scope;
+    const canWrite=()=>tenantDealWrite&&live()&&!!record.assignee_user_id&&
+      !["Новая","Завершена","Отменена"].includes(record.status)&&
+      (preferred()?.role==="owner"||preferred()?.role==="realtor"&&record.assignee_user_id===staffUserId);
     const conceal=()=>{
-      serial++;pending?.abort();pending=undefined;
+      serial++;pending?.abort();pending=undefined;busy=false;
       content.replaceChildren();
       if(d.open)status.textContent="Проверяю актуальность доступа…";
     };
@@ -2118,7 +2127,76 @@ function initAgencyIntake(){
       if(dealView===scope)dealView=undefined;
       if(d.open)d.close();
     };
-    const refresh=async()=>{
+    const valid=row=>{
+      if(row===null)return true;
+      if(!row||row.application_id!==record.id||typeof row.id!=="string"||!Object.hasOwn(captions,row.stage)||
+        !Number.isInteger(row.revision)||row.revision<1||!Array.isArray(row.history)||
+        row.history.length!==row.revision||row.history.length>4||
+        !row.history.every(h=>h&&Object.hasOwn(captions,h.stage)&&Number.isFinite(Date.parse(h.at))))return false;
+      const path=row.history.map(h=>h.stage).join(",");
+      return ["preparation","preparation,signed","preparation,cancelled","preparation,signed,cancelled","preparation,signed,closed"].includes(path)&&
+        row.history.at(-1).stage===row.stage;
+    };
+    const render=(row,notice="")=>{
+      if(!live())return;
+      content.replaceChildren();
+      if(row!==null){
+        const list=create("ol");
+        for(const h of row.history)
+          list.append(create("li",captions[h.stage]+" · "+new Date(h.at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})));
+        content.append(create("p","Этап: "+captions[row.stage]),create("h3","История этапов"),list,
+          create("p",tenantDealWrite?"Подписание отмечается сотрудником. Это не электронная подпись. Платежи не изменяются.":
+            "Только просмотр. Подписание отмечено сотрудником, это не электронная подпись."));
+      }
+      status.textContent=notice||(row===null?"Сделка ещё не открыта.":"");
+      if(!canWrite())return;
+      const attempt=dealCommands.get(commandKey);
+      if(attempt){
+        content.append(create("p","Результат команды не подтверждён. Можно повторить только эту же команду."),
+          button("Повторить: "+commands[attempt.operation],()=>void transmit(attempt)));
+        return;
+      }
+      function offer(op){
+        content.append(button(commands[op],()=>{
+          if(!canWrite()||busy||dealCommands.has(commandKey)||!confirm(confirms[op]))return;
+          const payload={id:record.id,request_id:crypto.randomUUID(),operation:op,
+            ...(op==="open"?{}:{deal_id:row.id,revision:row.revision})};
+          dealCommands.set(commandKey,payload);void transmit(payload);
+        }));
+      }
+      if(row===null)offer("open");
+      else if(row.stage==="preparation"){offer("sign");offer("cancel");}
+      else if(row.stage==="signed")offer("cancel");
+    };
+    async function transmit(attempt){
+      if(!canWrite()||busy||dealCommands.get(commandKey)!==attempt)return;
+      conceal();busy=true;
+      const request=serial,controller=new AbortController();pending=controller;
+      status.textContent="Подтверждаю изменение сделки…";
+      try{
+        const row=await scoped("tenant_deal_write",id,attempt,
+          AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]));
+        if(!live()||serial!==request)return;
+        if(!valid(row)||row===null||row.stage==="closed"||
+          (attempt.operation!=="open"&&(row.id!==attempt.deal_id||
+            row.history[attempt.revision]?.stage!==(attempt.operation==="sign"?"signed":"cancelled"))))
+          throw Error("Invalid deal receipt");
+        dealCommands.delete(commandKey);
+        render(row,"Изменение подтверждено.");
+      }catch(error){
+        if(!live()||serial!==request)return;
+        if([401,403,404].includes(error.status)){
+          dealCommands.delete(commandKey);dispose();
+          $("message").textContent="Сделка недоступна. Обновите список заявок.";
+          return;
+        }
+        if(error.status===409){
+          dealCommands.delete(commandKey);
+          await refresh("Команда не выполнена или сделка уже изменилась. Проверьте текущий этап.");
+        }else await refresh("Изменение не подтверждено. Проверьте этап или повторите ту же команду.");
+      }finally{if(pending===controller){pending=undefined;busy=false;}}
+    }
+    async function refresh(notice=""){
       if(!live()||document.visibilityState==="hidden")return;
       conceal();
       const request=serial,controller=new AbortController();pending=controller;
@@ -2127,26 +2205,16 @@ function initAgencyIntake(){
         const row=await scoped("tenant_deal_read",id,{id:record.id},
           AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]));
         if(!live()||request!==serial)return;
-        if(row===null){status.textContent="Сделка ещё не открыта.";return;}
-        if(!row||row.application_id!==record.id||!Object.hasOwn(captions,row.stage)||
-          !Number.isInteger(row.revision)||row.revision<1||!Array.isArray(row.history)||
-          row.history.length!==row.revision||row.history.length>4||
-          !row.history.every(h=>h&&Object.hasOwn(captions,h.stage)&&Number.isFinite(Date.parse(h.at))))
-          throw Error("Invalid deal receipt");
-        const list=create("ol");
-        for(const h of row.history){
-          list.append(create("li",captions[h.stage]+" · "+new Date(h.at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})));
-        }
-        content.append(create("p","Этап: "+captions[row.stage]),create("h3","История этапов"),list,
-          create("p","Только просмотр. Подписание отмечено сотрудником, это не электронная подпись."));
-        status.textContent="";
+        if(!valid(row))throw Error("Invalid deal receipt");
+        render(row,notice);
       }catch(error){
         if(!live()||request!==serial)return;
+        if([401,403,404].includes(error.status))dealCommands.delete(commandKey);
         dispose();
         $("message").textContent=[403,404].includes(error.status)?
           "Сделка недоступна. Обновите список заявок.":"Не удалось проверить сделку. Обновите список.";
       }finally{if(pending===controller)pending=undefined;}
-    };
+    }
     scope={refresh,conceal,dispose};dealView=scope;
     d.addEventListener("close",()=>{conceal();if(dealView===scope)dealView=undefined;},{once:true});
     d.insertBefore(button("Обновить сделку",()=>void refresh()),status);
