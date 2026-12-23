@@ -64,3 +64,49 @@ test("auxiliary failure preserves totals; partner does not ask for breakdown",as
   assert.equal(partner.doc.querySelector("#financeDealEntries"),null);
   assert.equal(partner.calls.some(x=>x.action==="finance_deal_entries"),false);
 });
+
+test("isolated finance shows exact large total and discards a delayed report after agency switch",async t=>{
+  const other="30000000-0000-0000-0000-000000000002";
+  const member=(agency_id,role="owner")=>({agency_id,role,agencies:{name:agency_id===id?"Агентство А":"Бюро Б"}});
+  const calls=[];let release,held=false,members=[member(id),member(other)];
+  const gate=new Promise(r=>release=r);
+  const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-deal-read data-tenant-finance-read>"),{
+    url:"http://127.0.0.1:25453",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+      w.fetch=async(_target,options)=>{
+        const body=JSON.parse(options.body);calls.push(body);
+        if(body.action==="tenant_login")return Response.json({token:"fixture",user_id:operation,memberships:members});
+        if(body.action==="tenant_memberships")return Response.json(members);
+        if(body.action==="tenant_finance_read"){
+          if(held&&body.agency_id===id)await gate;
+          const total=body.agency_id===id?"900719925474099307":"77";
+          return Response.json({agency_id:body.agency_id,from:body.from,to_exclusive:body.to_exclusive,
+            income_kopecks:total,expense_kopecks:"0",net_kopecks:total,transfer_kopecks:"0",pending_count:"0",
+            rows:[{id:operation,kind:"income",signed_kopecks:"1",description:body.agency_id===id?"Agency A fixture":"Agency B fixture",decision:"approved",event_at:approved_at}],has_more:false,next_cursor:null});
+        }
+        return Response.json([]);
+      };
+    }
+  });
+  t.after(()=>dom.window.close());
+  const w=dom.window,doc=w.document;
+  const button=caption=>[...doc.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+  const wait=async fn=>{for(let n=0;n<100;n++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing finance state");};
+  doc.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>button("Финансы"));
+  button("Финансы").click();
+  await wait(()=>doc.querySelector("#tenant-finance-results")?.textContent.includes("9 007 199 254 740 993,07 ₽"));
+  assert.equal(calls.filter(x=>x.action==="tenant_finance_read").every(x=>x.agency_id===id),true);
+  held=true;button("Показать период").click();
+  await wait(()=>calls.filter(x=>x.action==="tenant_finance_read").length>=2);
+  const chooser=doc.getElementById("agency-chooser");chooser.value=other;chooser.dispatchEvent(new w.Event("change"));
+  release();await wait(()=>doc.getElementById("heading").textContent==="Заявки агентства");
+  button("Финансы").click();
+  await wait(()=>doc.querySelector("#tenant-finance-results")?.textContent.includes("0,77 ₽"));
+  assert.equal(doc.querySelector("#tenant-finance-results").textContent.includes("Agency A fixture"),false);
+  assert.equal(doc.querySelector("#tenant-finance-results").textContent.includes("Agency B fixture"),true);
+  members=[member(id)];
+  w.dispatchEvent(new w.Event("focus"));
+  await wait(()=>doc.getElementById("heading").textContent==="Заявки агентства");
+  assert.equal(doc.querySelector("#tenant-finance-results"),null);
+  assert.equal(doc.getElementById("agency-chooser").value,id);
+});
