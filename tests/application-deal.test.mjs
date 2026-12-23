@@ -166,3 +166,126 @@ test("a mismatched success response cannot confirm signing; a revoked session cl
   assert.equal(ui.dialog(),"");
   assert.equal(ui.doc.getElementById("rows").textContent,"");
 });
+
+const agencyA="72000000-0000-0000-0000-000000000001",agencyB="72000000-0000-0000-0000-000000000002",tenantUser="72000000-0000-0000-0000-000000000003";
+const foreignId="72000000-0000-0000-0000-000000000004";
+const tenantPrep={id:dealId,application_id:id,revision:1,stage:"preparation",history:[{stage:"preparation",at}]};
+const tenantSigned={...tenantPrep,revision:2,stage:"signed",history:[...tenantPrep.history,{stage:"signed",at}]};
+const tenantCancelled={...tenantSigned,revision:3,stage:"cancelled",history:[...tenantSigned.history,{stage:"cancelled",at}]};
+const tenantFlags="data-tenant-intake data-tenant-deal-read data-tenant-deal-write";
+const tenantTeam=(agency_id,role="owner")=>({agency_id,role,agencies:{name:agency_id===agencyA?"А":"Б"}});
+async function tenantCrm(t,{flags=tenantFlags,url="https://127.0.0.1:25444",role="owner",application={},respond=()=>undefined}={}){
+  const calls=[],confirmations=[],issues=[];
+  let allow=true;
+  const data={members:[tenantTeam(agencyA,role),tenantTeam(agencyB)],row:null,
+    applications:[{id,status:"В работе",assignee_user_id:tenantUser,service:"Заявка А",details:"Учебная заявка А",client_id:"foo",...application}]};
+  const dom=new JSDOM(html.replace("<main>","<main "+flags+">"),{url,runScripts:"dangerously",pretendToBeVisual:true,
+    beforeParse(w){
+      w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+      w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event("close"));};
+      w.confirm=text=>{confirmations.push(text);return allow;};
+      w.addEventListener("error",e=>issues.push(e.message));
+      w.fetch=async(path,opts)=>{
+        assert.equal(path,"/crm-api");
+        const req=JSON.parse(opts.body);calls.push(req);
+        const custom=await respond(req,data,opts);
+        if(custom!==undefined)return custom instanceof Response?custom:Response.json(custom);
+        if(req.action==="tenant_login")return Response.json({token:"synthetic",user_id:tenantUser,memberships:data.members});
+        if(req.action==="tenant_memberships")return Response.json(data.members);
+        if(req.action==="tenant_applications")return Response.json(req.agency_id===agencyA?data.applications:
+          [{id:foreignId,status:"В работе",assignee_user_id:tenantUser,service:"Заявка Б",details:"Учебная заявка Б",client_id:"bar"}]);
+        if(req.action==="tenant_deal_read")return Response.json(req.agency_id===agencyA?data.row:null);
+        if(req.action==="tenant_clients"||req.action==="tenant_assignees")return Response.json([]);
+        throw Error("Unexpected action "+req.action);
+      };
+    }
+  });
+  t.after(()=>dom.window.close());const w=dom.window,doc=w.document;
+  const btn=(text,scope=doc)=>[...scope.querySelectorAll("button")].find(x=>x.textContent===text);
+  const click=text=>{const b=btn(text);assert.ok(b,text);assert.ok(!b.disabled);b.click();};
+  const modal=()=>doc.querySelector("dialog"),status=()=>modal()?.querySelector("[role=status]")?.textContent||doc.querySelector("#message").textContent;
+  async function until(check){for(let i=0;i<200;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,5));}throw Error(status()+" / "+modal()?.textContent);}
+  doc.querySelector("#form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await until(()=>doc.querySelector("#rows").textContent.includes("Заявка А"));
+  return {w,doc,btn,click,modal,status,until,calls,data,issues,confirmations,confirm:v=>allow=v,
+    writes:()=>calls.filter(r=>r.action==="tenant_deal_write"),change:agency=>{const node=doc.querySelector("#agency-chooser");node.value=agency;node.dispatchEvent(new w.Event("change"));},
+    open:async()=>{click("Сделка");await until(()=>modal()&&(!status().includes("Загружаю")));}};
+}
+
+test("tenant deal commands open, record signing and cancel only after confirmation, no financial fields",async t=>{
+  const ui=await tenantCrm(t,{respond:(r,d)=>{
+    if(r.action==="tenant_deal_write"){d.row=({open:tenantPrep,sign:tenantSigned,cancel:tenantCancelled})[r.operation];return d.row;}
+  }});
+  await ui.open();await ui.until(()=>ui.btn("Открыть сделку"));
+  ui.confirm(false);ui.click("Открыть сделку");assert.equal(ui.writes().length,0);
+  ui.confirm(true);ui.click("Открыть сделку");await ui.until(()=>ui.btn("Отметить подписание"));
+  assert.match(ui.modal().textContent,/Этап: Подготовка/);
+  ui.click("Отметить подписание");await ui.until(()=>ui.modal().textContent.includes("Этап: Подписание отмечено"));
+  assert.match(ui.confirmations.at(-1),/не электронная подпись/);
+  ui.click("Отменить сделку");await ui.until(()=>ui.modal().textContent.includes("Этап: Отменена"));
+  assert.equal(ui.btn("Отменить сделку"),undefined);assert.equal(ui.btn("Закрыть сделку"),undefined);
+  const commands=ui.writes();
+  assert.equal(new Set(commands.map(r=>r.request_id)).size,3);
+  assert.deepEqual(commands.map(({request_id,...body})=>body),[
+    {action:"tenant_deal_write",agency_id:agencyA,id,operation:"open"},
+    {action:"tenant_deal_write",agency_id:agencyA,id,operation:"sign",deal_id:dealId,revision:1},
+    {action:"tenant_deal_write",agency_id:agencyA,id,operation:"cancel",deal_id:dealId,revision:2}
+  ]);assert.deepEqual(ui.issues,[]);
+});
+
+test("tenant deal write requires paired flag, loopback, active assigned application",async t=>{
+  for(const opts of [{flags:"data-tenant-intake data-tenant-deal-read"},{application:{status:"Завершена"}},
+    {application:{status:"Новая"}},{application:{assignee_user_id:null}},{role:"realtor",application:{assignee_user_id:foreignId}}]){
+    const ui=await tenantCrm(t,opts);await ui.open();await ui.until(()=>ui.status().includes("ещё не открыта"));
+    assert.equal(ui.btn("Открыть сделку"),undefined);assert.deepEqual(ui.writes(),[]);
+  }
+  const outside=await tenantCrm(t,{url:"https://crm.test.invalid/"});assert.equal(outside.btn("Сделка"),undefined);
+});
+
+test("uncertain mutation cannot change operation; retry same UUID after reopening, then permit next stage",async t=>{
+  let attempts=0;
+  const ui=await tenantCrm(t,{respond:(r,d)=>{
+    if(r.action==="tenant_deal_write"){
+      attempts++;d.row=tenantPrep;
+      if(attempts===1)throw Error("response lost after commit");
+      return tenantPrep;
+    }
+  }});
+  await ui.open();ui.click("Открыть сделку");
+  await ui.until(()=>ui.btn("Повторить: Открыть сделку"));
+  assert.equal(ui.btn("Отметить подписание"),undefined);
+  ui.click("Закрыть");await ui.open();await ui.until(()=>ui.btn("Повторить: Открыть сделку"));
+  ui.click("Повторить: Открыть сделку");await ui.until(()=>ui.btn("Отметить подписание"));
+  assert.equal(ui.writes().length,2);assert.deepEqual(ui.writes()[0],ui.writes()[1]);
+  assert.match(ui.status(),/Изменение подтверждено/);
+});
+
+test("conflict refreshes authoritative stage; permission denial hides dialog and prevents further write",async t=>{
+  let attempts=0;
+  const ui=await tenantCrm(t,{respond:(r,d)=>{
+    if(r.action==="tenant_deal_write"){
+      attempts++;if(attempts===1){d.row=tenantPrep;return error(409);}
+      return error(403);
+    }
+  }});
+  await ui.open();ui.click("Открыть сделку");await ui.until(()=>ui.btn("Отметить подписание"));
+  assert.match(ui.status(),/Команда не выполнена или сделка уже изменилась/);
+  assert.equal(ui.btn("Повторить: Открыть сделку"),undefined);
+  ui.click("Отметить подписание");await ui.until(()=>!ui.modal());
+  assert.match(ui.status(),/Сделка недоступна/);
+  assert.notEqual(ui.writes()[0].request_id,ui.writes()[1].request_id);
+});
+
+test("delayed write from previous agency never restores the dialog or leaks another team's state",async t=>{
+  let release,entered;const ready=new Promise(resolve=>entered=resolve);
+  const ui=await tenantCrm(t,{respond:(r,d)=>{
+    if(r.action==="tenant_deal_write"){entered();return new Promise(resolve=>{release=()=>{d.row=tenantPrep;resolve(tenantPrep);};});}
+  }});
+  await ui.open();ui.click("Открыть сделку");await ready;
+  ui.change(agencyB);await ui.until(()=>ui.doc.querySelector("#rows").textContent.includes("Заявка Б"));
+  release();await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(ui.modal(),null);assert.ok(!ui.doc.body.textContent.includes("Этап: Подготовка"));
+  await ui.open();await ui.until(()=>ui.btn("Открыть сделку"));
+  assert.equal(ui.btn("Повторить: Открыть сделку"),undefined);
+  assert.equal(ui.writes().length,1);
+});
