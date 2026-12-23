@@ -1931,7 +1931,8 @@ function initAgencyIntake(){
   const tenantDocuments=document.querySelector("main").hasAttribute("data-tenant-documents");
   const tenantTasks=document.querySelector("main").hasAttribute("data-tenant-tasks");
   const tenantPhotos=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
-  let propertyView;
+  const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
+  let propertyView,dealView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -1975,6 +1976,7 @@ function initAgencyIntake(){
   function clearView(){
     generation++;
     propertyView?.abort();propertyView=undefined;
+    dealView?.dispose();dealView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -1993,6 +1995,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
+    dealView?.conceal();
     try{
       const latest=eligible(await api("tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2003,17 +2006,22 @@ function initAgencyIntake(){
         clearView();
         agency=preferred()?.agency_id||teams[0].agency_id;
         updateChooser();await show("applications","Права доступа изменились. Проверьте выбранное агентство.");
-      }else updateChooser();
+      }else{
+        updateChooser();
+        await dealView?.refresh();
+      }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&section==="properties"){
+      else if(session===token&&(section==="properties"||dealView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
     finally{checking=false;if(token===session)arm();}
   }
   window.addEventListener("focus",()=>void verifyAccess());
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void verifyAccess();});
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="visible")void verifyAccess();else dealView?.conceal();
+  });
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show("applications");
@@ -2092,6 +2100,57 @@ function initAgencyIntake(){
         status.textContent="";content.append(list);
       }
     }catch(error){if(d.open&&token)status.textContent=errorOf(error,"Не удалось загрузить историю.");}
+  }
+  function readDeal(id,record,view){
+    if(!tenantDealRead||view!==generation||section!=="applications"||id!==agency||!token||!preferred()||dealView)return;
+    const session=token,{d,content,status}=dialog("Сделка по заявке");
+    const captions={preparation:"Подготовка",signed:"Подписание отмечено",cancelled:"Отменена",closed:"Завершена"};
+    let serial=0,pending,scope;
+    const live=()=>d.open&&d.isConnected&&view===generation&&id===agency&&section==="applications"&&
+      session===token&&!!token&&dealView===scope;
+    const conceal=()=>{
+      serial++;pending?.abort();pending=undefined;
+      content.replaceChildren();
+      if(d.open)status.textContent="Проверяю актуальность доступа…";
+    };
+    const dispose=()=>{
+      conceal();
+      if(dealView===scope)dealView=undefined;
+      if(d.open)d.close();
+    };
+    const refresh=async()=>{
+      if(!live()||document.visibilityState==="hidden")return;
+      conceal();
+      const request=serial,controller=new AbortController();pending=controller;
+      status.textContent="Загружаю сделку…";
+      try{
+        const row=await scoped("tenant_deal_read",id,{id:record.id},
+          AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]));
+        if(!live()||request!==serial)return;
+        if(row===null){status.textContent="Сделка ещё не открыта.";return;}
+        if(!row||row.application_id!==record.id||!Object.hasOwn(captions,row.stage)||
+          !Number.isInteger(row.revision)||row.revision<1||!Array.isArray(row.history)||
+          row.history.length!==row.revision||row.history.length>4||
+          !row.history.every(h=>h&&Object.hasOwn(captions,h.stage)&&Number.isFinite(Date.parse(h.at))))
+          throw Error("Invalid deal receipt");
+        const list=create("ol");
+        for(const h of row.history){
+          list.append(create("li",captions[h.stage]+" · "+new Date(h.at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})));
+        }
+        content.append(create("p","Этап: "+captions[row.stage]),create("h3","История этапов"),list,
+          create("p","Только просмотр. Подписание отмечено сотрудником, это не электронная подпись."));
+        status.textContent="";
+      }catch(error){
+        if(!live()||request!==serial)return;
+        dispose();
+        $("message").textContent=[403,404].includes(error.status)?
+          "Сделка недоступна. Обновите список заявок.":"Не удалось проверить сделку. Обновите список.";
+      }finally{if(pending===controller)pending=undefined;}
+    };
+    scope={refresh,conceal,dispose};dealView=scope;
+    d.addEventListener("close",()=>{conceal();if(dealView===scope)dealView=undefined;},{once:true});
+    d.insertBefore(button("Обновить сделку",()=>void refresh()),status);
+    void refresh();
   }
   async function documents(id,record,view){
     const {d,content,status}=dialog("Документы заявки");
@@ -2412,6 +2471,7 @@ function initAgencyIntake(){
           if(!closed&&row.assignee_user_id&&(team.role==="owner"||row.assignee_user_id===staffUserId))
             card.append(button("Сменить статус",()=>void edit(id,row,"status",view)));
           card.append(button("История",()=>void history(id,row,view)));
+          if(tenantDealRead)card.append(button("Сделка",()=>readDeal(id,row,view)));
           if(tenantDocuments&&team.role==="owner")card.append(button("Документы",()=>void documents(id,row,view)));
         }
         $("rows").append(card);
