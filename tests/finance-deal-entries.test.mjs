@@ -272,3 +272,70 @@ test("owner expense plan form keeps exact plan/actual and retries only payment c
   await wait(()=>doc.querySelector("#tenant-finance-plans")?.textContent.includes("Учтено: 123,45 ₽")&&!button("Повторить операцию"));
   const pay=calls.filter(b=>b.action==="tenant_finance_pay_plan");assert.equal(pay.length,2);assert.deepEqual(pay[0],pay[1]);assert.equal(pay[0].amount_kopecks,"12345");
 });
+
+test("owner profit form keeps exact rounding and retries the same immutable command; partner sees only own shares",async t=>{
+  const partner="30000000-0000-0000-0000-000000000003",month="2026-04-01",net="9007199254740993";
+  const personal={month_start:month,basis_points:5000,amount_kopecks:"4503599627370496"};
+  const posted={agency_id:id,month_start:month,owner_id:operation,created_at:approved_at,allocations:{[partner]:5000},
+    net_kopecks:net,shares:[{staff_id:operation,basis_points:5000,amount_kopecks:"4503599627370497"},
+      {staff_id:partner,basis_points:5000,amount_kopecks:personal.amount_kopecks}]};
+  const page=(rows=[])=>({agency_id:id,rows,has_more:false,next_cursor:null});
+  const run=async(role)=>{
+    const calls=[];let allocated=false;
+    const owner=role==="owner";
+    const attrs=owner?" data-tenant-tasks data-tenant-finance-month-close data-tenant-finance-plans data-tenant-finance-shares":
+      " data-tenant-partner-finance data-tenant-partner-finance-shares";
+    const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-deal-read data-tenant-finance-read data-tenant-finance-write"+attrs+">"),{
+      url:"http://127.0.0.1:25458",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+        w.confirm=()=>true;
+        w.fetch=async(_,options)=>{
+          const b=JSON.parse(options.body);calls.push(b);
+          if(["tenant_login","tenant_partner_login","tenant_memberships","tenant_partner_memberships"].includes(b.action))
+            return Response.json({token:"fixture",user_id:owner?operation:partner,memberships:[{agency_id:id,role,agencies:{name:"Синтетическое агентство"}}]});
+          if(["tenant_finance_read","tenant_partner_finance_read"].includes(b.action))
+            return Response.json({...page(),from:b.from,to_exclusive:b.to_exclusive,pending_count:"0",income_kopecks:"0",
+              expense_kopecks:"0",net_kopecks:"0",transfer_kopecks:"0"});
+          if(b.action==="tenant_finance_month_archive")
+            return Response.json(page([{agency_id:id,month_start:month,requested_at:approved_at,confirmed_at:approved_at,
+              income_kopecks:net,expense_kopecks:"0",net_kopecks:net,transfer_kopecks:"0"}]));
+          if(b.action==="tenant_finance_plans")return Response.json(page());
+          if(b.action==="tenant_finance_share_partners")return Response.json(page([{staff_id:partner,label:"Партнёр А"}]));
+          if(b.action==="tenant_finance_share_history")return Response.json(page(allocated?[posted]:[]));
+          if(b.action==="tenant_partner_finance_own_share_history")return Response.json(page([personal]));
+          if(b.action==="tenant_finance_allocate_profit"){
+            if(!allocated){allocated=true;throw Error("Lost response");}
+            return Response.json(posted);
+          }
+          return Response.json([]);
+        };
+      }
+    });
+    t.after(()=>dom.window.close());const w=dom.window,d=w.document;
+    const button=caption=>[...d.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+    const wait=async fn=>{for(let n=0;n<200;n++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing profit UI state");};
+    d.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+    if(owner){await wait(()=>button("Финансы"));button("Финансы").click();}
+    const panel=()=>d.getElementById("tenant-finance-shares");
+    await wait(()=>panel()?.textContent.includes(owner?"Распределение прибыли":"Мои доли прибыли"));
+    return {d,w,button,wait,panel,calls};
+  };
+  const a=await run("owner");
+  await a.wait(()=>a.panel().querySelector('[aria-label="Партнёр А · доля, %"]'));
+  const monthInput=a.panel().querySelector('[aria-label="Закрытый месяц"]'),quota=a.panel().querySelector('[aria-label="Партнёр А · доля, %"]');
+  monthInput.value=month;monthInput.dispatchEvent(new a.w.Event("change"));quota.value="100,01";quota.dispatchEvent(new a.w.Event("input"));
+  assert.equal(a.button("Подтвердить распределение").disabled,true);
+  quota.value="50";quota.dispatchEvent(new a.w.Event("input"));
+  assert.ok(a.panel().textContent.includes("Владельцу: 50,00 % · 45 035 996 273 704,97 ₽"));
+  a.panel().querySelector("form").dispatchEvent(new a.w.Event("submit",{cancelable:true}));
+  await a.wait(()=>a.button("Повторить операцию")&&!a.button("Повторить операцию").disabled);
+  a.button("Повторить операцию").click();
+  await a.wait(()=>a.panel()?.textContent.includes("Партнёр А: 50,00 % · 45 035 996 273 704,96 ₽")&&!a.button("Повторить операцию"));
+  const writes=a.calls.filter(x=>x.action==="tenant_finance_allocate_profit");
+  assert.equal(writes.length,2);assert.deepEqual(writes[0],writes[1]);assert.deepEqual(writes[0].shares,{[partner]:5000});
+  assert.equal([...a.panel().querySelectorAll('[aria-label="Закрытый месяц"] option')].some(o=>o.value===month),false);
+  const b=await run("partner");
+  assert.ok(b.panel().textContent.includes("50,00 % · 45 035 996 273 704,96 ₽"));
+  for(const x of ["Чистая прибыль","45 035 996 273 704,97","Подтвердить распределение"])assert.ok(!b.panel().textContent.includes(x));
+  assert.equal(b.panel().querySelector("form"),null);
+  assert.ok(!b.calls.some(x=>["tenant_finance_share_history","tenant_finance_share_partners","tenant_finance_allocate_profit"].includes(x.action)));
+});
