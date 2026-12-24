@@ -151,3 +151,37 @@ test("scoped accounting form retries exact cents and UUID, hides controls in rea
     assert.match(sent[0].request_id,/^[a-f0-9-]{36}$/);
   }
 });
+
+test("partner workspace uses only own finance endpoints, without owner totals or actions",async t=>{
+  const membership={agency_id:id,role:"partner",agencies:{name:"Агентство А"}};
+  const calls=[];let sent=false;
+  const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-deal-read data-tenant-finance-read data-tenant-finance-write data-tenant-partner-finance>"),{
+    url:"http://127.0.0.1:25455",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+      w.confirm=()=>true;
+      w.fetch=async(_target,options)=>{
+        const body=JSON.parse(options.body);calls.push(body);
+        if(body.action==="tenant_partner_login")return Response.json({token:"fixture",user_id:operation,memberships:[membership]});
+        if(body.action==="tenant_partner_memberships")return Response.json([membership]);
+        if(body.action==="tenant_partner_finance_read")return Response.json({agency_id:id,from:body.from,to_exclusive:body.to_exclusive,
+          rows:sent?[{id:operation,kind:"expense",signed_kopecks:"789",amount_kopecks:"789",description:"my fixture",decision:null,event_at:approved_at,reversal_of:null}]:[],has_more:false,next_cursor:null});
+        if(body.action==="tenant_partner_finance_submit"){sent=true;return Response.json({agency_id:id,id:operation});}
+        assert.fail("Unexpected partner action "+body.action);
+      };
+    }
+  });
+  t.after(()=>dom.window.close());const w=dom.window,doc=w.document;
+  const button=caption=>[...doc.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+  const wait=async fn=>{for(let i=0;i<160;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing partner state");};
+  doc.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>button("Отправить на подтверждение"));
+  assert.equal(doc.getElementById("heading").textContent,"Мои финансовые операции");
+  assert.equal(doc.querySelector('[aria-label="Итоги периода"]'),null);
+  assert.equal(button("Заявки"),undefined);assert.equal(button("Клиенты"),undefined);
+  doc.querySelector('[aria-label="Вид операции"]').value="expense";
+  doc.querySelector('[aria-label="Сумма, ₽"]').value="7,89";
+  doc.querySelector('[aria-label="Описание операции"]').value="my fixture";
+  doc.querySelector("#tenant-finance-commands form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>doc.querySelector("#tenant-finance-results")?.textContent.includes("my fixture"));
+  assert.equal(button("Подтвердить"),undefined);assert.equal(button("Сторно"),undefined);
+  assert.equal(calls.find(x=>x.action==="tenant_partner_finance_submit").amount_kopecks,"789");
+});
