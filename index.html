@@ -2972,7 +2972,7 @@ function initAgencyIntake(){
             if(!row||!validUUID(row.operation_id)||ids.has(row.operation_id)||!["advance","payout"].includes(row.kind)||
               !shareCents(row.amount_kopecks)||row.amount_kopecks==="0"||!eventTime(row.created_at)||
               (row.reversed_at===null?row.reversal_operation_id!==null:
-                (!eventTime(row.reversed_at)||Date.parse(row.reversed_at)<Date.parse(row.created_at)||!validUUID(row.reversal_operation_id)||row.reversal_operation_id===row.operation_id)))
+                (!eventTime(row.reversed_at)||!validUUID(row.reversal_operation_id)||row.reversal_operation_id===row.operation_id)))
               throw Error("Invalid payout entry");
             ids.add(row.operation_id);
           }
