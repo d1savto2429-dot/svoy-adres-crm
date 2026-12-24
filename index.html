@@ -7,6 +7,8 @@
 .agency-field input,.agency-field select,.agency-field textarea{max-width:100%;margin:0}
 .agency-create{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:10px}
 .agency-create p{grid-column:1/-1;margin:0}
+#tenant-finance-shares fieldset{min-width:0;margin:0;grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:8px}
+#tenant-finance-shares article p{overflow-wrap:anywhere}
 .agency-create textarea{font:inherit;border:1px solid #bac7ce;border-radius:8px;padding:8px}
 #dealDialog button{margin-right:6px}#dealDialog li{margin:6px 0}#dealDialog select{margin-top:5px}#dealDialog button:disabled{cursor:not-allowed}
 #rows:has(#dealDocumentForm)>p{grid-column:1/-1;margin:4px 0}
@@ -62,7 +64,7 @@ if(r.status===401){
 }
 if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
-if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
+if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){const version=++requestVersion;try{const data=await api(action,action==="apps"?{scope}:undefined);if(version!==requestVersion||!token)return;items=data;mode=action;if(action==="apps")appScope=scope;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
   apps:{kind:"application",title:"Корзина заявок"},
   clients:{kind:"client",title:"Корзина клиентов"}
@@ -1941,6 +1943,8 @@ function initAgencyIntake(){
   const tenantFinanceWrite=tenantFinanceRead&&document.querySelector("main").hasAttribute("data-tenant-finance-write");
   const tenantFinanceMonthClose=!partnerMode&&tenantFinanceWrite&&document.querySelector("main").hasAttribute("data-tenant-finance-month-close");
   const tenantFinancePlans=tenantFinanceMonthClose&&tenantTasks&&document.querySelector("main").hasAttribute("data-tenant-finance-plans");
+  const tenantFinanceShares=tenantFinancePlans&&document.querySelector("main").hasAttribute("data-tenant-finance-shares");
+  const tenantPartnerShares=partnerMode&&tenantFinanceWrite&&document.querySelector("main").hasAttribute("data-tenant-partner-finance-shares");
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   let propertyView,dealView,financeView;
@@ -2557,18 +2561,20 @@ function initAgencyIntake(){
     if(tenantFinanceMonthClose)target.append(archive);
     const plans=create("section");plans.id="tenant-finance-plans";plans.hidden=true;
     if(tenantFinancePlans)target.append(plans);
+    const shares=create("section");shares.id="tenant-finance-shares";shares.hidden=true;
+    if(tenantFinanceShares||tenantPartnerShares)target.append(shares);
     target.append(output);
     $("message").textContent="";
-    let serial=0,controller,dirty=false,current=null,back=[],viewState={},archiveCursor=null,archiveBack=[],planCursor=null,planBack=[];
+    let serial=0,controller,dirty=false,current=null,back=[],viewState={},archiveCursor=null,archiveBack=[],planCursor=null,planBack=[],shareCursor=null,shareBack=[],archiveMonths=[];
     const live=()=>view===generation&&financeView===viewState&&section==="finance"&&id===agency&&token===session&&preferred()?.role===financeRole&&output.isConnected;
-    const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;archive.hidden=true;archive.replaceChildren();plans.hidden=true;plans.replaceChildren();};
+    const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;archive.hidden=true;archive.replaceChildren();plans.hidden=true;plans.replaceChildren();shares.hidden=true;shares.replaceChildren();archiveMonths=[];};
     const conceal=()=>{invalidate();status.textContent="Проверяю доступ…";};
     const dispose=()=>{invalidate();};
     const canWrite=()=>tenantFinanceWrite&&live()&&!checking&&document.visibilityState!=="hidden"&&!commands.hidden;
     const validUUID=x=>typeof x==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
-    const beginCommand=(action,payload,caption)=>{
+    const beginCommand=(action,payload,caption,expected)=>{
       if(!canWrite()||financeCommands.has(id)||!confirm(caption+"? Это запись учёта, не банковский платёж."))return;
-      const cmd={action,payload,caption,busy:false};financeCommands.set(id,cmd);void transmit(cmd);
+      const cmd={action,payload,caption,expected,busy:false};financeCommands.set(id,cmd);void transmit(cmd);
     };
     function renderCommands(){
       if(!tenantFinanceWrite||!live()||document.visibilityState==="hidden")return;
@@ -2597,13 +2603,18 @@ function initAgencyIntake(){
     }
     async function transmit(cmd){
       if(!canWrite()||cmd.busy||financeCommands.get(id)!==cmd)return;
-      cmd.busy=true;renderCommands();for(const b of [...output.querySelectorAll("button[data-finance-command]"),...archive.querySelectorAll("button"),...plans.querySelectorAll("button")])b.disabled=true;
+      cmd.busy=true;renderCommands();for(const b of [...output.querySelectorAll("button[data-finance-command]"),...archive.querySelectorAll("button"),...plans.querySelectorAll("button"),...shares.querySelectorAll("button")])b.disabled=true;
       let notice="";
       try{
         const result=await scoped(cmd.action,id,cmd.payload,AbortSignal.timeout(12000));
         if(cmd.action==="tenant_finance_month_close"){
           validateMonth(result);
           if(result.month_start!==cmd.payload.month||cmd.payload.confirm&&!result.confirmed_at)throw Error("Invalid receipt");
+        }else if(cmd.action==="tenant_finance_allocate_profit"){
+          validateShareRun(result);
+          const wanted=Object.entries(cmd.payload.shares);
+          if(result.month_start!==cmd.payload.month||result.net_kopecks!==cmd.expected||Object.keys(result.allocations).length!==wanted.length||
+            wanted.some(([staff,bp])=>result.allocations[staff]!==bp))throw Error("Invalid allocation receipt");
         }else if(["tenant_finance_plan_expense","tenant_finance_pay_plan"].includes(cmd.action)){
           validatePlan(result);
           if(cmd.action==="tenant_finance_plan_expense"&&(result.title!==cmd.payload.title||result.amount_kopecks!==cmd.payload.amount_kopecks||
@@ -2612,7 +2623,7 @@ function initAgencyIntake(){
         }else if(!result||result.agency_id!==id||!validUUID(result.id)||
           (cmd.action==="tenant_finance_decide"&&result.id!==cmd.payload.id))throw Error("Invalid receipt");
         if(token===session&&financeCommands.get(id)===cmd)financeCommands.delete(id);
-        notice=cmd.action==="tenant_finance_plan_expense"?"План сохранён. Личная задача создана.":cmd.action==="tenant_finance_pay_plan"?"Фактический расход записан, задача завершена.":cmd.action==="tenant_finance_month_close"?(result.confirmed_at?"Месяц закрыт. Снимок сохранён.":"Месяц подготовлен. Проверьте журнал и подтвердите отдельно."):partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
+        notice=cmd.action==="tenant_finance_allocate_profit"?"Распределение сохранено. Выплаты не проводились.":cmd.action==="tenant_finance_plan_expense"?"План сохранён. Личная задача создана.":cmd.action==="tenant_finance_pay_plan"?"Фактический расход записан, задача завершена.":cmd.action==="tenant_finance_month_close"?(result.confirmed_at?"Месяц закрыт. Снимок сохранён.":"Месяц подготовлен. Проверьте журнал и подтвердите отдельно."):partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
       }catch(error){
         if(token!==session||financeCommands.get(id)!==cmd)return;
         if([400,409,401,403,404].includes(error.status)){
@@ -2655,6 +2666,7 @@ function initAgencyIntake(){
         const prepare=create("button","Подготовить месяц");prepare.type="submit";prepare.disabled=financeCommands.has(id);
         entry.append(label("Месяц закрытия",month),prepare);
         entry.onsubmit=e=>{e.preventDefault();const v=month.value+"-01";if(validMonth(v)&&month.value<=previous)beginCommand("tenant_finance_month_close",{month:v,confirm:false},"Подготовить месяц "+month.value);};
+        archiveMonths=data.rows.filter(r=>r.confirmed_at&&BigInt(r.net_kopecks)>0n);
         const cards=create("div");
         for(const r of data.rows){
           const card=create("article");
@@ -2750,6 +2762,151 @@ function initAgencyIntake(){
         if(error.status===403)void verifyAccess();
       }
     }
+    const shareBp=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000;
+    const shareCents=x=>typeof x==="string"&&/^(?:0|[1-9]\d{0,29})$/.test(x);
+    const percent=n=>Math.floor(n/100)+","+String(n%100).padStart(2,"0")+" %";
+    const validateShareRun=r=>{
+      if(!r||r.agency_id!==id||!validMonth(r.month_start)||!validUUID(r.owner_id)||
+        !Number.isFinite(Date.parse(r.created_at))||!shareCents(r.net_kopecks)||BigInt(r.net_kopecks)<=0n||
+        !r.allocations||typeof r.allocations!=="object"||Array.isArray(r.allocations)||!Array.isArray(r.shares))
+        throw Error("Invalid profit");
+      const entries=Object.entries(r.allocations);
+      if(entries.length>100||entries.some(([k,v])=>!validUUID(k)||k===r.owner_id||!shareBp(v)||v===0)||
+        r.shares.length!==entries.length+1)throw Error("Invalid allocations");
+      const bp=entries.reduce((n,[,v])=>n+v,0),net=BigInt(r.net_kopecks),ids=new Set();let partnerAmount=0n,ownerAmount=-1n;
+      if(bp>10000)throw Error("Invalid allocation sum");
+      for(const row of r.shares){
+        if(!row||!validUUID(row.staff_id)||ids.has(row.staff_id)||!shareBp(row.basis_points)||!shareCents(row.amount_kopecks))throw Error("Invalid share");
+        ids.add(row.staff_id);
+        const n=BigInt(row.amount_kopecks);
+        if(row.staff_id===r.owner_id){
+          if(row.basis_points!==10000-bp)throw Error("Invalid owner remainder");ownerAmount=n;
+        }else{
+          if(!Object.hasOwn(r.allocations,row.staff_id)||r.allocations[row.staff_id]!==row.basis_points||
+            n!==net*BigInt(row.basis_points)/10000n)throw Error("Invalid partner share");
+          partnerAmount+=n;
+        }
+      }
+      if(ownerAmount<0n||ownerAmount+partnerAmount!==net)throw Error("Invalid cents total");
+    };
+    async function loadShares(revision,signal){
+      if(!(tenantFinanceShares||tenantPartnerShares)||!live()||revision!==serial)return;
+      const active=()=>live()&&revision===serial&&document.visibilityState!=="hidden";
+      try{
+        const data=await scoped(partnerMode?"tenant_partner_finance_own_share_history":"tenant_finance_share_history",
+          id,{limit:12,before:shareCursor},signal);
+        if(!active())return;
+        if(!data||data.agency_id!==id||!Array.isArray(data.rows)||data.rows.length>12||typeof data.has_more!=="boolean")
+          throw Error("Invalid shares");
+        data.rows.forEach((r,i)=>{
+          if(!r||!validMonth(r.month_start)||(i?data.rows[i-1].month_start<=r.month_start:shareCursor&&shareCursor<=r.month_start))throw Error("Invalid share order");
+          if(partnerMode){
+            if(Object.keys(r).some(k=>!["month_start","basis_points","amount_kopecks"].includes(k))||
+              !shareBp(r.basis_points)||r.basis_points===0||!shareCents(r.amount_kopecks))throw Error("Invalid own share");
+          }else validateShareRun(r);
+        });
+        if(data.has_more?(data.rows.length!==12||data.next_cursor!==data.rows.at(-1)?.month_start):data.next_cursor!==null)
+          throw Error("Invalid cursor");
+        const rows=create("div"),labels=new Map(),partnerLabel=staff=>labels.get(staff)||"Партнёр · "+staff.slice(-8);
+        const renderHistory=()=>{
+          rows.replaceChildren();
+          for(const r of data.rows){
+            const card=create("article");card.append(create("h4",r.month_start.slice(0,7)));
+            if(partnerMode)card.append(create("p",percent(r.basis_points)+" · "+financeMoney(r.amount_kopecks)));
+            else{
+              card.append(create("p","Чистая прибыль: "+financeMoney(r.net_kopecks)));
+              for(const x of r.shares)card.append(create("p",(x.staff_id===r.owner_id?"Владелец":partnerLabel(x.staff_id))+
+                ": "+percent(x.basis_points)+" · "+financeMoney(x.amount_kopecks)));
+            }
+            rows.append(card);
+          }
+          if(!data.rows.length)rows.append(create("p",partnerMode?"У вас пока нет начисленных долей.":"Распределений пока нет."));
+        };
+        const before=button("Предыдущие распределения",()=>{if(!active())return;shareCursor=shareBack.pop()??null;void loadPage();});
+        const next=button("Более ранние распределения",()=>{if(!active()||!data.has_more)return;shareBack.push(shareCursor);shareCursor=data.next_cursor;void loadPage();});
+        before.disabled=!shareBack.length;next.disabled=!data.has_more;
+        let entry;
+        if(!partnerMode){
+          const already=new Set(data.rows.map(r=>r.month_start)),months=archiveMonths.filter(r=>!already.has(r.month_start));
+          entry=create("form");entry.className="agency-create";
+          const month=create("select");month.required=true;month.append(new Option("Выберите закрытый месяц",""));
+          for(const r of months)month.append(new Option(r.month_start.slice(0,7)+" · "+financeMoney(r.net_kopecks),r.month_start));
+          const group=create("fieldset"),inputs=new Map(),summary=create("p"),formStatus=create("p");
+          group.append(create("legend","Доли активных партнёров, %"));summary.setAttribute("role","status");formStatus.setAttribute("role","status");
+          const save=create("button","Подтвердить распределение");save.type="submit";save.disabled=true;
+          const evaluate=()=>{
+            const r=months.find(r=>r.month_start===month.value),map={},values=[];let total=0;
+            for(const [staff,input] of inputs){
+              const value=input.value.trim();if(!value)continue;
+              const m=/^(0|[1-9]\d{0,2})(?:[,.](\d{1,2}))?$/.exec(value);
+              const n=m?Number(m[1])*100+Number((m[2]||"").padEnd(2,"0")):-1;
+              if(!shareBp(n)){return null;}
+              if(!n)continue;
+              map[staff]=n;total+=n;values.push(n);
+            }
+            if(!r||total>10000||values.length>100)return null;
+            const net=BigInt(r.net_kopecks),partnerAmount=values.reduce((sum,n)=>sum+net*BigInt(n)/10000n,0n);
+            return {r,map,total,ownerAmount:net-partnerAmount};
+          };
+          let partnerReady=false;
+          const refresh=()=>{
+            const v=evaluate();
+            save.disabled=!partnerReady||!v||financeCommands.has(id)||!active();
+            summary.textContent=v?"Владельцу: "+percent(10000-v.total)+" · "+financeMoney(v.ownerAmount.toString()):
+              month.value?"Проверьте проценты: всего не более 100 %, максимум 100 партнёров.":"Выберите закрытый месяц с положительной прибылью.";
+          };
+          month.onchange=refresh;
+          let cursor=null,busy=false;
+          const more=button("Ещё активные партнёры",()=>void loadPartners());
+          async function loadPartners(){
+            if(busy||!active())return;
+            busy=true;more.disabled=true;
+            try{
+              const response=await scoped("tenant_finance_share_partners",id,{limit:25,after:cursor},signal);
+              if(!active())return;
+              if(!response||response.agency_id!==id||!Array.isArray(response.rows)||response.rows.length>25||
+                typeof response.has_more!=="boolean"||
+                (response.has_more?(response.rows.length!==25||response.next_cursor!==response.rows.at(-1)?.staff_id):response.next_cursor!==null))
+                throw Error("Invalid partners");
+              let last=cursor;
+              for(const p of response.rows){
+                if(!p||!validUUID(p.staff_id)||typeof p.label!=="string"||!p.label.trim()||p.label.length>120||
+                  inputs.has(p.staff_id)||last!==null&&p.staff_id<=last)throw Error("Invalid partner");
+                last=p.staff_id;
+              }
+              for(const p of response.rows){
+                const input=create("input");input.inputMode="decimal";input.maxLength=6;input.placeholder="0,00";input.oninput=refresh;
+                inputs.set(p.staff_id,input);labels.set(p.staff_id,p.label);group.insertBefore(label(p.label+" · доля, %",input),more);
+              }
+              partnerReady=true;cursor=response.next_cursor;more.hidden=!response.has_more;
+              if(!inputs.size)group.insertBefore(create("p","Активных партнёров нет; весь итог останется у владельца."),more);
+              renderHistory();refresh();
+            }catch(error){
+              if(active()){formStatus.textContent="Не удалось загрузить список партнёров.";if(error.status===403)void verifyAccess();}
+            }finally{busy=false;if(active())more.disabled=false;}
+          }
+          group.append(more);
+          entry.append(label("Закрытый месяц",month),group,summary,save,formStatus);
+          if(!months.length)entry.append(create("p","В показанной странице архива нет подходящего месяца. Откройте более ранние месяцы в архиве."));
+          entry.onsubmit=e=>{
+            e.preventDefault();const v=evaluate();if(!partnerReady||!v||!active()||!canWrite()||financeCommands.has(id))return;
+            const details=Object.entries(v.map).map(([staff,bp])=>partnerLabel(staff)+": "+percent(bp)).join("; ");
+            beginCommand("tenant_finance_allocate_profit",{month:v.r.month_start,shares:v.map},
+              "Зафиксировать распределение за "+v.r.month_start.slice(0,7)+(details?" · "+details:" · без долей партнёрам"),v.r.net_kopecks);
+          };
+          void loadPartners();
+          refresh();
+        }
+        renderHistory();
+        shares.replaceChildren(create("h3",partnerMode?"Мои доли прибыли":"Распределение прибыли"),
+          create("p",partnerMode?"Только ваши начисления в выбранном агентстве. Это не выплаты.":"Начисления из закрытого месяца. Подтверждённое распределение нельзя изменить. Переводы и выплаты не выполняются."),
+          ...(entry?[entry]:[]),rows,before,next);shares.hidden=false;
+      }catch(error){
+        if(!active())return;
+        shares.hidden=false;shares.replaceChildren(create("p","Доли прибыли недоступны. Обновите журнал."));
+        if(error.status===403)void verifyAccess();
+      }
+    }
     const dateRange=()=>{
       const a=start.value,b=end.value;
       if(!/^\d{4}-\d{2}-\d{2}$/.test(a)||!/^\d{4}-\d{2}-\d{2}$/.test(b))throw Error("Выберите даты.");
@@ -2811,7 +2968,7 @@ function initAgencyIntake(){
         const next=button("Следующая страница",()=>{if(!live()||revision!==serial||!data.has_more)return;back.push(current);current=data.next_cursor;void loadPage();});
         next.disabled=!data.has_more;
         pager.append(previous,create("span","Страница "+(back.length+1)),next);
-        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();await loadArchive(revision,signal.signal);await loadPlans(revision,signal.signal);
+        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();await loadArchive(revision,signal.signal);await loadPlans(revision,signal.signal);await loadShares(revision,signal.signal);
       }catch(error){
         if(!live()||revision!==serial)return;
         output.replaceChildren();
@@ -2820,7 +2977,7 @@ function initAgencyIntake(){
       }
     }
     function reset(){
-      invalidate();dirty=false;current=null;back=[];archiveCursor=null;archiveBack=[];planCursor=null;planBack=[];
+      invalidate();dirty=false;current=null;back=[];archiveCursor=null;archiveBack=[];planCursor=null;planBack=[];shareCursor=null;shareBack=[];
       return loadPage();
     }
     function preset(period){[start.value,end.value]=financeDates(period);return reset();}
