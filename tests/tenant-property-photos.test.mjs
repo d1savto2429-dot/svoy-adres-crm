@@ -13,7 +13,7 @@ const team=(agency_id,role="owner")=>({agency_id,role,agencies:{name:agency_id==
 const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
 const mode="data-tenant-intake data-tenant-photos";
 
-async function crm(t,{flags=mode,origin="https://127.0.0.1:25438",role="owner",photo,other="owner"}={}){
+async function crm(t,{flags=mode,origin="https://127.0.0.1:25438",role="owner",photo,action:customAction,other="owner"}={}){
   const events=[],blobs=[],released=[];
   const data={members:[team(A,role),team(B,other)],photos:[firstPhoto]};
   const dom=new JSDOM(html.replace("<main>","<main "+flags+">"),{
@@ -34,7 +34,9 @@ async function crm(t,{flags=mode,origin="https://127.0.0.1:25438",role="owner",p
           if(path.split("/").length===4)return new Response("synthetic",{headers:{"Content-Type":"image/jpeg"}});
           return Response.json(data.photos);
         }
-        const {action}=JSON.parse(options.body);
+        const body=JSON.parse(options.body),{action}=body;
+        const custom=await customAction?.(body,data);
+        if(custom)return custom;
         if(action==="tenant_login")return Response.json({memberships:data.members,user_id:id(6),token:"synthetic"});
         if(action==="tenant_memberships")return data.members instanceof Response?data.members:Response.json(data.members);
         if(action==="login")return Response.json({role,telegram_id:1,token:"synthetic"});
@@ -184,4 +186,53 @@ test("a missing edit receipt is not a confirmed change",async t=>{
   await ui.open();ui.click("Скрыть с сайта");
   await ui.until(()=>ui.status().includes("не подтверждены"));
   assert.doesNotMatch(ui.status(),/сохранены/);
+});
+
+test("catalog publication reviews exact public fields, retries a lost receipt unchanged and reads actual visibility",async t=>{
+  const writes=[];
+  const flags=mode+" data-tenant-catalog-publication";
+  let rev="9007199254740993",published=null,first;
+  const ui=await crm(t,{flags,action(body){
+    if(body.action==="tenant_catalog_publication_state"){
+      assert.equal(body.agency_id,A);assert.equal(body.id,property.id);
+      return Response.json({agency_id:A,id:property.id,revision:rev,published_at:published,
+        title:"Квартира <script>",address:null,kind:"apartment",operation:"rent",price_rub:"50000.12",area_m2:"42.15",
+        rooms:0,description:"Публичное <описание>",rent_commission_percent:60,publishable:true});
+    }
+    if(body.action==="tenant_catalog_set_publication"){
+      writes.push(body);
+      if(!first){
+        first={agency_id:A,id:property.id,revision:"9007199254740994",request_id:body.request_id,published_at:"2026-12-24T00:00:00Z"};
+        throw Error("Receipt lost");
+      }
+      return Response.json(first);
+    }
+  }});
+  ui.w.confirm=()=>true;
+  ui.click("Недвижимость");await ui.until(()=>ui.btn("Публикация"));
+  ui.click("Публикация");await ui.until(()=>ui.btn("Опубликовать на сайте"));
+  assert.match(ui.el("dialog").textContent,/50000,12 ₽/);
+  assert.match(ui.el("dialog").textContent,/Публичное <описание>/);
+  assert.equal(ui.el("dialog script"),null);
+  ui.click("Опубликовать на сайте");await ui.until(()=>ui.btn("Повторить запрос публикации"));
+  ui.click("Закрыть",ui.el("dialog"));ui.change(B);await ui.until(()=>ui.el("#agency-chooser").value===B);
+  assert.equal(ui.el("dialog"),null);assert.equal(writes.length,1);
+  ui.change(A);await ui.until(()=>ui.el("#agency-chooser").value===A);
+  ui.click("Недвижимость");await ui.until(()=>ui.btn("Публикация"));
+  ui.click("Публикация");await ui.until(()=>ui.btn("Повторить запрос публикации"));
+  assert.equal(ui.btn("Опубликовать на сайте"),undefined);
+  ui.click("Повторить запрос публикации");
+  await ui.until(()=>/Подтверждение получено/.test(ui.status()));
+  assert.deepEqual(writes,[writes[0],writes[0]]);
+  assert.equal(writes[0].expected_revision,rev);
+  assert.equal(writes[0].publish,true);
+});
+
+test("catalog publication controls stay hidden without the paired marker and for non-owners",async t=>{
+  const unpaired=await crm(t);
+  unpaired.click("Недвижимость");await unpaired.until(()=>unpaired.btn("Фотографии"));
+  assert.equal(unpaired.btn("Публикация"),undefined);
+  const realtor=await crm(t,{role:"realtor",other:"realtor",flags:mode+" data-tenant-catalog-publication"});
+  assert.equal(realtor.btn("Недвижимость").hidden,true);
+  assert.equal(realtor.btn("Публикация"),undefined);
 });
