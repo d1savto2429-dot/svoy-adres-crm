@@ -2328,6 +2328,9 @@ function initAgencyIntake(){
       }
     }
     scope={conceal,dispose,refresh};portalGrantView=scope;
+    // In browsers the close event is queued; remove one-time credentials before closing.
+    d.lastElementChild.onclick=dispose;
+    d.addEventListener("cancel",event=>{event.preventDefault();dispose();});
     d.addEventListener("close",dispose,{once:true});void refresh();
   }
   const ownerDraftOpenFor=(team,record)=>tenantOwnerDraft&&team?.role==="owner"&&
