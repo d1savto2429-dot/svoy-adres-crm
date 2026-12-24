@@ -17,6 +17,7 @@
 #dealDocumentForm select{display:block;width:100%;margin:5px 0}
 #dealDocumentForm+button{align-self:start;grid-column:1/-1;justify-self:start}
 [data-document-kind] button{max-width:100%;overflow-wrap:anywhere}
+.agency-public-value{margin:0 0 .45rem;white-space:pre-wrap;overflow-wrap:anywhere}
 </style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
@@ -1937,6 +1938,7 @@ function initAgencyIntake(){
   const tenantDocuments=!partnerMode&&document.querySelector("main").hasAttribute("data-tenant-documents");
   const tenantTasks=!partnerMode&&document.querySelector("main").hasAttribute("data-tenant-tasks");
   const tenantPhotos=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
+  const tenantCatalogPublication=tenantPhotos&&document.querySelector("main").hasAttribute("data-tenant-catalog-publication");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
   const tenantDealWrite=!partnerMode&&tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
   const tenantFinanceRead=tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-finance-read");
@@ -1949,7 +1951,8 @@ function initAgencyIntake(){
   const tenantPartnerPayouts=tenantPartnerShares&&document.querySelector("main").hasAttribute("data-tenant-partner-finance-payouts");
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
-  let propertyView,dealView,financeView;
+  const publicationCommands=new Map(); // one exact uncertain request per agency and login
+  let propertyView,publicationView,dealView,financeView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -1996,6 +1999,7 @@ function initAgencyIntake(){
   function clearView(){
     generation++;
     propertyView?.abort();propertyView=undefined;
+    publicationView?.dispose();publicationView=undefined;
     dealView?.dispose();dealView=undefined;
     financeView?.dispose();financeView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
@@ -2003,7 +2007,7 @@ function initAgencyIntake(){
   }
   function leave(message=""){
     clearTimeout(timer);
-    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;dealCommands.clear();financeCommands.clear();
+    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;dealCommands.clear();financeCommands.clear();publicationCommands.clear();
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
@@ -2017,12 +2021,13 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
       const previous=preferred();
       teams=latest;
+      for(const id of publicationCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))publicationCommands.delete(id);
       if(!teams.length){leave("Доступ к агентству отключён. Войдите заново.");return;}
       if(!preferred()||preferred()?.role!==previous?.role){
         clearView();
@@ -2032,6 +2037,7 @@ function initAgencyIntake(){
         updateChooser();
         await dealView?.refresh();
         await financeView?.refresh();
+        await publicationView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
@@ -2043,7 +2049,7 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();}
   });
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
@@ -2060,7 +2066,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      dealCommands.clear();financeCommands.clear();token=result.token;staffUserId=result.user_id;
+      dealCommands.clear();financeCommands.clear();publicationCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -2483,7 +2489,115 @@ function initAgencyIntake(){
     }
     $("message").textContent=notice;
   }
-  async function showProperties(id,view){
+  function reviewCatalogPublication(id,row,scope){
+    if(!tenantCatalogPublication||!scope.live()||publicationView||checking)return;
+    const pending=publicationCommands.get(id);
+    if(pending&&pending.body.id!==row.id){$("message").textContent="Сначала проверьте прежнюю команду публикации по её объекту.";return;}
+    const {d,content,status}=dialog("Публикация объекта");
+    const abort=new AbortController();
+    const available=()=>scope.live()&&d.open&&!abort.signal.aborted;
+    const revision=x=>typeof x==="string"&&/^(0|[1-9]\d{0,18})$/.test(x)&&BigInt(x)<=9223372036854775807n;
+    const stamp=x=>x===null||typeof x==="string"&&Number.isFinite(Date.parse(x));
+    const text=x=>x===null||typeof x==="string";
+    const decimal=x=>x===null||typeof x==="string"&&/^(0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(x);
+    const int=(x,min,max)=>x===null||Number.isInteger(x)&&x>=min&&x<=max;
+    const kinds={apartment:"Квартира",house:"Дом",land:"Участок",commercial:"Коммерческая недвижимость",other:"Другое"};
+    let version=0,busy=false;
+    const close=()=>abort.abort();
+    const stateNotice=msg=>{content.replaceChildren();status.textContent=msg;};
+    const conceal=()=>{version++;stateNotice("Проверяю доступ…");};
+    const deny=error=>{
+      if(!available())return;
+      if([401,403,404].includes(error.status)){
+        publicationCommands.delete(id);
+        const msg=error.status===404?"Объект больше недоступен.":"Нет доступа к публикации.";
+        clearView();$("message").textContent=msg;
+        if(error.status===403)void verifyAccess();
+      }
+    };
+    async function transmit(command){
+      if(!available()||checking||busy||publicationCommands.get(id)!==command)return;
+      busy=true;const epoch=version;
+      stateNotice("Проверяю подтверждение…");
+      try{
+        const r=await scoped("tenant_catalog_set_publication",id,command.body,abort.signal);
+        const diff=revision(r?.revision)?BigInt(r.revision)-BigInt(command.body.expected_revision):-1n;
+        if(!r||r.agency_id!==id||r.id!==row.id||r.request_id!==command.body.request_id||diff<0n||diff>1n||
+          !stamp(r.published_at)||(r.published_at!==null)!==command.body.publish)throw Error("Invalid receipt");
+        if(publicationCommands.get(id)===command)publicationCommands.delete(id);
+        if(available()&&version===epoch)await show("properties","Подтверждение получено. Показано текущее состояние объекта.");
+      }catch(error){
+        if(!available())return;
+        if([401,403,404].includes(error.status)){deny(error);return;}
+        if(error.status===409){
+          if(publicationCommands.get(id)===command)publicationCommands.delete(id);
+          if(version===epoch)await refresh("Карточка изменилась или публикация невозможна. Проверьте обновлённые поля.");
+        }else if(version===epoch)renderPending(command);
+      }finally{
+        busy=false;
+        if(available()&&version!==epoch&&!checking)void refresh();
+      }
+    }
+    function renderPending(command){
+      stateNotice("Нет подтверждения. Можно повторить только ту же команду.");
+      content.append(button("Повторить запрос публикации",()=>void transmit(command)));
+    }
+    async function refresh(notice=""){
+      if(!available())return;
+      const epoch=++version;
+      stateNotice("Загружаю проверяемую версию…");
+      try{
+        const x=await scoped("tenant_catalog_publication_state",id,{id:row.id},abort.signal);
+        if(!available()||epoch!==version)return;
+        if(!x||x.agency_id!==id||x.id!==row.id||!revision(x.revision)||!stamp(x.published_at)||
+          typeof x.title!=="string"||!x.title.trim()||!text(x.address)||!text(x.description)||
+          !Object.hasOwn(kinds,x.kind)||!["sale","rent"].includes(x.operation)||!decimal(x.price_rub)||!decimal(x.area_m2)||
+          !int(x.rooms,0,30)||!int(x.rent_commission_percent,50,70)||typeof x.publishable!=="boolean")
+          throw Error("Invalid publication state");
+        const command=publicationCommands.get(id);
+        if(command){
+          if(command.body.id===row.id&&!busy)renderPending(command);
+          else stateNotice("Дождитесь подтверждения прежней команды.");
+          return;
+        }
+        const published=x.published_at!==null;
+        const dl=create("dl");
+        for(const [caption,value] of [
+          ["Название",x.title],["Адрес",x.address],["Тип",kinds[x.kind]],
+          ["Назначение",x.operation==="rent"?"Аренда":"Продажа"],
+          ["Цена",x.price_rub===null?null:x.price_rub.replace(".",",")+" ₽"],
+          ["Площадь",x.area_m2===null?null:x.area_m2.replace(".",",")+" м²"],
+          ["Комнаты",x.rooms===0?"Студия":x.rooms],["Комиссия",x.rent_commission_percent===null?null:x.rent_commission_percent+"%"],
+          ["Описание",x.description],["На сайте",published?"Опубликован":"Скрыт"]]){
+          const dd=create("dd",value==null||value===""?"—":String(value));dd.className="agency-public-value";
+          dl.append(create("dt",caption),dd);
+        }
+        const headline=create("h3","Публичные поля");
+        content.append(headline,dl);
+        status.textContent=notice;
+        if(!published&&!x.publishable){status.textContent="Для публикации аренды укажите цену и комиссию 50–70%.";
+          return;}
+        const action=button(published?"Снять с публикации":"Опубликовать на сайте",()=>{
+          if(!available()||checking||busy||epoch!==version||publicationCommands.has(id))return;
+          const prompt=published?"Снять проверенную версию объекта с сайта?":"Опубликовать на сайте именно эти публичные поля?";
+          if(!confirm(prompt)||!available()||checking||epoch!==version)return;
+          const body=Object.freeze({id:row.id,request_id:crypto.randomUUID(),expected_revision:x.revision,publish:!published});
+          const next={body};publicationCommands.set(id,next);void transmit(next);
+        });
+        content.append(action);
+      }catch(error){
+        if(!available()||epoch!==version)return;
+        if([401,403,404].includes(error.status)){deny(error);return;}
+        stateNotice("Не удалось проверить версию объекта. Повторите проверку.");
+        content.append(button("Проверить заново",()=>void refresh()));
+      }
+    }
+    const handle={dispose:close,conceal,refresh};
+    publicationView=handle;
+    d.addEventListener("close",()=>{close();if(publicationView===handle)publicationView=undefined;},{once:true});
+    void refresh();
+  }
+  async function showProperties(id,view,notice=""){
     const uuid=value=>typeof value==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
     if(!tenantPhotos||!uuid(id)||preferred()?.role!=="owner")throw Error("Нет доступа к фотографиям.");
     const session=token,controller=new AbortController();
@@ -2521,9 +2635,10 @@ function initAgencyIntake(){
       if(row.address)card.append(create("p",row.address));
       card.append(create("p",row.published_at?"Опубликован на сайте":"Скрыт с сайта"),
         button("Фотографии",()=>openPropertyPhotoDialog(row,scope)));
+      if(tenantCatalogPublication)card.append(button("Публикация",()=>reviewCatalogPublication(id,row,scope)));
       $("rows").append(card);
     }
-    $("message").textContent="";
+    $("message").textContent=notice;
   }
   // Integer kopecks never enter a floating point number. Keep every digit
   // from the exact decimal string provided by the scoped report.
@@ -3133,7 +3248,7 @@ function initAgencyIntake(){
     $("message").textContent="Загружаю...";
     try{
       if(kind==="tasks"){await showTasks(id,view,notice);return;}
-      if(kind==="properties"){await showProperties(id,view);return;}
+      if(kind==="properties"){await showProperties(id,view,notice);return;}
       if(kind==="finance"){await showFinance(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
         scoped(kind==="clients"?"tenant_clients":"tenant_applications",id),
