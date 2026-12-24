@@ -1939,6 +1939,7 @@ function initAgencyIntake(){
   const tenantDealWrite=!partnerMode&&tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
   const tenantFinanceRead=tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-finance-read");
   const tenantFinanceWrite=tenantFinanceRead&&document.querySelector("main").hasAttribute("data-tenant-finance-write");
+  const tenantFinanceMonthClose=!partnerMode&&tenantFinanceWrite&&document.querySelector("main").hasAttribute("data-tenant-finance-month-close");
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   let propertyView,dealView,financeView;
@@ -2549,11 +2550,13 @@ function initAgencyIntake(){
     commandNotice.setAttribute("role","status");commands.id="tenant-finance-commands";commands.hidden=true;
     target.append(create("p",partnerMode?"Только ваши записи в выбранном агентстве. Отправка на подтверждение владельцу, не банковский платёж.":(tenantFinanceWrite?"Учёт операций · банковские платежи здесь не проводятся. ":"Только просмотр · ")+"Суммы за выбранный период по Новосибирску. Переводы отдельно; ожидающие и отклонённые операции не входят в итог."),form,status);
     if(tenantFinanceWrite)target.append(commands,commandNotice);
+    const archive=create("section");archive.id="tenant-finance-archive";archive.hidden=true;
+    if(tenantFinanceMonthClose)target.append(archive);
     target.append(output);
     $("message").textContent="";
-    let serial=0,controller,dirty=false,current=null,back=[],viewState={};
+    let serial=0,controller,dirty=false,current=null,back=[],viewState={},archiveCursor=null,archiveBack=[];
     const live=()=>view===generation&&financeView===viewState&&section==="finance"&&id===agency&&token===session&&preferred()?.role===financeRole&&output.isConnected;
-    const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;};
+    const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;archive.hidden=true;archive.replaceChildren();};
     const conceal=()=>{invalidate();status.textContent="Проверяю доступ…";};
     const dispose=()=>{invalidate();};
     const canWrite=()=>tenantFinanceWrite&&live()&&!checking&&document.visibilityState!=="hidden"&&!commands.hidden;
@@ -2589,14 +2592,17 @@ function initAgencyIntake(){
     }
     async function transmit(cmd){
       if(!canWrite()||cmd.busy||financeCommands.get(id)!==cmd)return;
-      cmd.busy=true;renderCommands();for(const b of output.querySelectorAll("button[data-finance-command]"))b.disabled=true;
+      cmd.busy=true;renderCommands();for(const b of [...output.querySelectorAll("button[data-finance-command]"),...archive.querySelectorAll("button")])b.disabled=true;
       let notice="";
       try{
         const result=await scoped(cmd.action,id,cmd.payload,AbortSignal.timeout(12000));
-        if(!result||result.agency_id!==id||!validUUID(result.id)||
+        if(cmd.action==="tenant_finance_month_close"){
+          validateMonth(result);
+          if(result.month_start!==cmd.payload.month||cmd.payload.confirm&&!result.confirmed_at)throw Error("Invalid receipt");
+        }else if(!result||result.agency_id!==id||!validUUID(result.id)||
           (cmd.action==="tenant_finance_decide"&&result.id!==cmd.payload.id))throw Error("Invalid receipt");
         if(token===session&&financeCommands.get(id)===cmd)financeCommands.delete(id);
-        notice=partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
+        notice=cmd.action==="tenant_finance_month_close"?(result.confirmed_at?"Месяц закрыт. Снимок сохранён.":"Месяц подготовлен. Проверьте журнал и подтвердите отдельно."):partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
       }catch(error){
         if(token!==session||financeCommands.get(id)!==cmd)return;
         if([400,409,401,403,404].includes(error.status)){
@@ -2611,6 +2617,56 @@ function initAgencyIntake(){
           await reset();
           if(live()&&!checking&&document.visibilityState!=="hidden")commandNotice.textContent=notice;
         }
+      }
+    }
+    const validMonth=x=>typeof x==="string"&&/^\d{4}-(0[1-9]|1[0-2])-01$/.test(x)&&x>="1900-01-01";
+    const validateMonth=r=>{
+      if(!r||r.agency_id!==id||!validMonth(r.month_start)||!Number.isFinite(Date.parse(r.requested_at)))throw Error("Invalid archive row");
+      const amounts=[r.income_kopecks,r.expense_kopecks,r.net_kopecks,r.transfer_kopecks];
+      if(r.confirmed_at===null){if(!amounts.every(x=>x===null))throw Error("Invalid preparation");}
+      else{
+        if(!Number.isFinite(Date.parse(r.confirmed_at))||Date.parse(r.confirmed_at)<Date.parse(r.requested_at))throw Error("Invalid closure");
+        amounts.forEach(financeMoney);
+        if(BigInt(r.income_kopecks)-BigInt(r.expense_kopecks)!==BigInt(r.net_kopecks))throw Error("Invalid total");
+      }
+    };
+    async function loadArchive(revision,signal){
+      if(!tenantFinanceMonthClose||!live()||revision!==serial)return;
+      try{
+        const data=await scoped("tenant_finance_month_archive",id,{limit:12,before:archiveCursor},signal);
+        if(!live()||revision!==serial||document.visibilityState==="hidden")return;
+        if(!data||data.agency_id!==id||!Array.isArray(data.rows)||data.rows.length>12||typeof data.has_more!=="boolean")throw Error("Invalid archive");
+        data.rows.forEach((r,i)=>{validateMonth(r);if(i?data.rows[i-1].month_start<=r.month_start:archiveCursor&&archiveCursor<=r.month_start)throw Error("Invalid order");});
+        if(data.has_more?(data.rows.length!==12||data.next_cursor!==data.rows.at(-1)?.month_start):data.next_cursor!==null)throw Error("Invalid cursor");
+        const entry=create("form");entry.className="agency-create";
+        const month=create("input");month.type="month";month.required=true;month.min="1900-01";
+        const last=financeDates("month")[0];const previous=new Date(Date.parse(last)-86400000).toISOString().slice(0,7);
+        month.max=previous;month.value=previous;
+        const prepare=create("button","Подготовить месяц");prepare.type="submit";prepare.disabled=financeCommands.has(id);
+        entry.append(label("Месяц закрытия",month),prepare);
+        entry.onsubmit=e=>{e.preventDefault();const v=month.value+"-01";if(validMonth(v)&&month.value<=previous)beginCommand("tenant_finance_month_close",{month:v,confirm:false},"Подготовить месяц "+month.value);};
+        const cards=create("div");
+        for(const r of data.rows){
+          const card=create("article");
+          card.append(create("h3",r.month_start.slice(0,7)),create("p",r.confirmed_at?"Закрыт · снимок зафиксирован":"Подготовлен · суммы ещё не зафиксированы"));
+          if(r.confirmed_at){
+            for(const [caption,value] of [["Доходы",r.income_kopecks],["Расходы",r.expense_kopecks],["Итого",r.net_kopecks],["Переводы",r.transfer_kopecks]])card.append(create("p",caption+": "+financeMoney(value)));
+          }else{
+            const confirmClose=button("Подтвердить закрытие",()=>beginCommand("tenant_finance_month_close",{month:r.month_start,confirm:true},"Окончательно закрыть "+r.month_start.slice(0,7)+" и зафиксировать суммы"));
+            confirmClose.disabled=financeCommands.has(id);card.append(confirmClose);
+          }
+          cards.append(card);
+        }
+        if(!data.rows.length)cards.append(create("p","Архив пока пуст."));
+        const backButton=button("Предыдущие месяцы (назад)",()=>{if(!live()||revision!==serial)return;archiveCursor=archiveBack.pop()??null;void loadPage();});
+        backButton.disabled=!archiveBack.length;
+        const nextButton=button("Более ранние месяцы",()=>{if(!live()||revision!==serial||!data.has_more)return;archiveBack.push(archiveCursor);archiveCursor=data.next_cursor;void loadPage();});
+        nextButton.disabled=!data.has_more;
+        archive.replaceChildren(create("h3","Закрытие месяца и архив"),create("p","Подготовка не фиксирует суммы. Отдельное подтверждение сохраняет неизменяемый итог проведённых операций."),entry,cards,backButton,nextButton);archive.hidden=false;
+      }catch(error){
+        if(!live()||revision!==serial)return;
+        archive.hidden=false;archive.replaceChildren(create("p","Архив недоступен. Обновите журнал."));
+        if(error.status===403)void verifyAccess();
       }
     }
     const dateRange=()=>{
@@ -2674,7 +2730,7 @@ function initAgencyIntake(){
         const next=button("Следующая страница",()=>{if(!live()||revision!==serial||!data.has_more)return;back.push(current);current=data.next_cursor;void loadPage();});
         next.disabled=!data.has_more;
         pager.append(previous,create("span","Страница "+(back.length+1)),next);
-        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();
+        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();await loadArchive(revision,signal.signal);
       }catch(error){
         if(!live()||revision!==serial)return;
         output.replaceChildren();
@@ -2683,7 +2739,7 @@ function initAgencyIntake(){
       }
     }
     function reset(){
-      invalidate();dirty=false;current=null;back=[];
+      invalidate();dirty=false;current=null;back=[];archiveCursor=null;archiveBack=[];
       return loadPage();
     }
     function preset(period){[start.value,end.value]=financeDates(period);return reset();}
