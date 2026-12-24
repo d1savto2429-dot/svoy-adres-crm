@@ -185,3 +185,44 @@ test("partner workspace uses only own finance endpoints, without owner totals or
   assert.equal(button("Подтвердить"),undefined);assert.equal(button("Сторно"),undefined);
   assert.equal(calls.find(x=>x.action==="tenant_partner_finance_submit").amount_kopecks,"789");
 });
+
+test("owner month archive has two independent actions and retries unchanged confirmation",async t=>{
+  const membership={agency_id:id,role:"owner",agencies:{name:"Агентство А"}},month="2026-02-01";
+  const prepared={agency_id:id,month_start:month,requested_at:approved_at,confirmed_at:null,income_kopecks:null,expense_kopecks:null,net_kopecks:null,transfer_kopecks:null};
+  const closed={...prepared,confirmed_at:approved_at,income_kopecks:"10000000000000001",expense_kopecks:"1",net_kopecks:"10000000000000000",transfer_kopecks:"0"};
+  const calls=[];let row=null,lose=true;
+  const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-deal-read data-tenant-finance-read data-tenant-finance-write data-tenant-finance-month-close>"),{
+    url:"http://127.0.0.1:25456",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+      w.confirm=()=>true;
+      w.fetch=async(_url,options)=>{
+        const b=JSON.parse(options.body);calls.push(b);
+        if(b.action==="tenant_login")return Response.json({token:"fixture",user_id:operation,memberships:[membership]});
+        if(b.action==="tenant_memberships")return Response.json([membership]);
+        if(b.action==="tenant_finance_read")return Response.json({agency_id:id,from:b.from,to_exclusive:b.to_exclusive,income_kopecks:"0",expense_kopecks:"0",net_kopecks:"0",transfer_kopecks:"0",pending_count:"0",rows:[],has_more:false,next_cursor:null});
+        if(b.action==="tenant_finance_month_archive")return Response.json({agency_id:id,rows:row?[row]:[],has_more:false,next_cursor:null});
+        if(b.action==="tenant_finance_month_close"){
+          assert.equal(b.month,month);row=b.confirm?closed:prepared;
+          if(b.confirm&&lose){lose=false;throw Error("lost response");}
+          return Response.json(row);
+        }
+        return Response.json([]);
+      };
+    }
+  });
+  t.after(()=>dom.window.close());const w=dom.window,doc=w.document;
+  const button=caption=>[...doc.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+  const wait=async fn=>{for(let i=0;i<160;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing archive state");};
+  doc.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>button("Финансы"));button("Финансы").click();await wait(()=>button("Подготовить месяц"));
+  assert.equal(button("Подтвердить закрытие"),undefined);
+  doc.querySelector("#tenant-finance-archive input").value=month.slice(0,7);
+  doc.querySelector("#tenant-finance-archive form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>button("Подтвердить закрытие"));
+  assert.equal(calls.filter(b=>b.action==="tenant_finance_month_close").length,1);
+  button("Подтвердить закрытие").click();
+  await wait(()=>button("Повторить операцию")&&!button("Повторить операцию").disabled);
+  button("Повторить операцию").click();
+  await wait(()=>doc.querySelector("#tenant-finance-archive")?.textContent.includes("100 000 000 000 000,01 ₽")&&!button("Повторить операцию"));
+  const sent=calls.filter(b=>b.action==="tenant_finance_month_close");
+  assert.deepEqual(sent[1],sent[2]);assert.equal(sent[0].confirm,false);assert.equal(sent[1].confirm,true);
+});
