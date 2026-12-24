@@ -1,5 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Свой Адрес — CRM</title><style>[hidden]{display:none!important}body{font:16px system-ui;background:#f1f5f9;color:#172b3a;margin:0}main{max-width:900px;margin:auto;padding:24px}section,article{background:white;border-radius:12px;padding:20px;margin:12px 0}input,button{font:inherit;padding:12px;margin:5px 0;border-radius:8px;border:1px solid #bac7ce}input{box-sizing:border-box;width:100%}button{background:#164e63;color:white;cursor:pointer}p{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:8px}article{border:1px solid #dbe4ea}button{border:0}h1{letter-spacing:-1px}#stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}#stats div{background:#e6f0f4;padding:16px;border-radius:10px}#stats strong{display:block;font-size:28px}select{font:inherit;padding:10px;max-width:100%}body{background:#edf3f5}main{max-width:1180px}#panel{padding:24px}#rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}#rows article{margin:0;box-shadow:0 2px 8px #172b3a0a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #0e7490;outline-offset:2px}button:disabled{opacity:.55;cursor:wait}#stats{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}#message{color:#92400e}nav button[aria-current="page"]{background:#0e7490}#logout{background:#475569} @media(max-width:600px){main{padding:12px}#panel{padding:14px}nav button{flex:1 1 40%}}dialog{border:1px solid #bac7ce;border-radius:12px;width:min(90vw,480px);box-sizing:border-box}dialog::backdrop{background:#172b3a80}dialog label{display:block}dialog select{width:100%}dialog{max-height:85vh;overflow:auto}.private-task{display:flex;align-items:center;gap:8px}.private-task input{width:auto}@media print{body.printing-finance main *{visibility:hidden}body.printing-finance .finance-report-print-target{position:absolute;inset:0 auto auto 0;width:100%;margin:0}body.printing-finance .finance-report-print-target,body.printing-finance .finance-report-print-target *{visibility:visible}body.printing-finance .finance-report-print-target .finance-report-controls{display:none}}.property-photo-preview{display:block;width:100%;max-height:45vh;object-fit:contain;border-radius:8px}.property-photo-list{padding-left:22px}.property-photo-list li{padding:8px 0;border-bottom:1px solid #dbe4ea}.property-photo-list button{margin-right:5px;padding:8px}dialog textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;margin-top:5px;border:1px solid #bac7ce;border-radius:8px}
 .agency-preview{font-weight:600;color:#42586b}
+.staff-calendar-controls{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1}
+.staff-calendar-title{overflow-wrap:anywhere;min-width:0}
 .agency-property,.agency-property h3,.property-photo-list li{min-width:0;overflow-wrap:anywhere}
 .property-photo-list button{white-space:normal;max-width:100%}
 .agency-select{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:12px 0}
@@ -1994,6 +1996,7 @@ function initAgencyIntake(){
   const tenantCatalogPublication=tenantPhotos&&document.querySelector("main").hasAttribute("data-tenant-catalog-publication");
   const tenantCatalogEdit=tenantCatalogPublication&&document.querySelector("main").hasAttribute("data-tenant-catalog-edit");
   const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
+  const tenantStaffCalendar=tenantStaffViewings&&document.querySelector("main").hasAttribute("data-tenant-staff-calendar");
   const tenantPortalGrant=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-portal-grant");
   const tenantOwnerDraft=tenantCatalogEdit&&document.querySelector("main").hasAttribute("data-tenant-owner-draft");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
@@ -2009,7 +2012,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2032,11 +2035,12 @@ function initAgencyIntake(){
   const workspace=create("div");workspace.className="agency-select";
   workspace.append(chooseLabel,summary);
   const tasksTab=tenantTasks?button("Задачи",()=>show("tasks")):null;
+  const staffCalendarTab=tenantStaffCalendar?button("Показы",()=>show("staff-calendar")):null;
   const propertiesTab=tenantPhotos?button("Недвижимость",()=>show("properties")):null;
   const financeTab=tenantFinanceRead?button(partnerMode?"Мои операции":"Финансы",()=>show("finance")):null;
   if(financeTab){financeTab.id="tenant-finance";financeTab.hidden=true;}
   if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
-  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(financeTab?[financeTab]:[]),refresh);
+  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -2064,6 +2068,7 @@ function initAgencyIntake(){
     ownerDraftView?.dispose();ownerDraftView=undefined;
     portalGrantView?.dispose();portalGrantView=undefined;
     viewingView?.dispose();viewingView=undefined;
+    staffCalendarView?.dispose();staffCalendarView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2083,7 +2088,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2110,10 +2115,11 @@ function initAgencyIntake(){
         await ownerDraftView?.refresh();
         await portalGrantView?.refresh();
         await viewingView?.refresh();
+        await staffCalendarView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2121,9 +2127,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();});
+  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -3965,21 +3971,79 @@ function initAgencyIntake(){
     await preset("month");
   }
 
-  async function show(kind,notice=""){
+  async function showStaffCalendar(id,view,role){
+    const session=token,target=$("rows"),uuid=x=>typeof x==="string"&&x.length===36&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+    const stamp=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(x)&&Number.isFinite(Date.parse(x));
+    const format=new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Novosibirsk"});
+    let controller,serial=0,scope,stack=[null];
+    const current=()=>session===token&&id===agency&&view===generation&&section==="staff-calendar"&&
+      preferred()?.role===role&&staffCalendarView===scope&&document.visibilityState!=="hidden";
+    const conceal=()=>{++serial;controller?.abort();controller=undefined;target.replaceChildren();};
+    function validated(x,cursor){
+      if(!x||x.agency_id!==id||x.role!==role||!Array.isArray(x.rows)||x.rows.length>25||typeof x.has_more!=="boolean")return false;
+      let due=cursor?.due_at,previousId=cursor?.id;
+      const apps=new Set();
+      for(const row of x.rows){
+        if(!row||Object.keys(row).sort().join(",")!=="application_id,due_at,id,property_title"||!uuid(row.id)||
+          !uuid(row.application_id)||!stamp(row.due_at)||typeof row.property_title!=="string"||
+          !row.property_title.trim()||[...row.property_title].length>120||apps.has(row.application_id)||
+          (due&&(row.due_at<due||row.due_at===due&&row.id<=previousId)))return false;
+        due=row.due_at;previousId=row.id;apps.add(row.application_id);
+      }
+      return x.has_more?x.rows.length===25&&x.next_cursor?.due_at===due&&x.next_cursor?.id===previousId:
+        x.next_cursor===null;
+    }
+    async function load(pages){
+      if(!current())return;
+      conceal();const epoch=serial,cursor=pages.at(-1),request=controller=new AbortController();
+      $("message").textContent="Загружаю показы…";
+      try{
+        const x=await scoped("tenant_staff_viewing_calendar",id,{after_due:cursor?.due_at??null,after_id:cursor?.id??null},request.signal);
+        if(!current()||epoch!==serial)return;
+        if(!validated(x,cursor))throw Error("Invalid calendar");
+        stack=pages;
+        const live=()=>current()&&epoch===serial&&!checking;
+        const controls=create("div");controls.className="staff-calendar-controls";
+        if(stack.length>1)controls.append(button("Предыдущие показы",()=>{if(live())void load(stack.slice(0,-1));}));
+        if(x.has_more)controls.append(button("Следующие показы",()=>{if(live())void load([...stack,x.next_cursor]);}));
+        if(controls.children.length)target.append(controls);
+        if(!x.rows.length)target.append(create("p",stack.length===1?"Предстоящих показов нет.":"Других предстоящих показов нет."));
+        for(const row of x.rows){
+          const card=create("article"),h=create("h3",row.property_title),time=create("time",format.format(new Date(row.due_at))+" (Новосибирск)");
+          h.className="staff-calendar-title";time.dateTime=row.due_at;
+          card.append(h,time,create("p","Подробности доступны в связанной заявке."),
+            button("К заявке",()=>{if(live())void show("applications","",row.application_id);}));
+          target.append(card);
+        }
+        $("message").textContent="";
+      }catch(error){
+        if(!current()||epoch!==serial)return;
+        $("message").textContent=errorOf(error,"Не удалось загрузить показы. Обновите список.");
+        if(error.status===403&&!checking)void verifyAccess();
+      }
+    }
+    scope={conceal,dispose:conceal,refresh:()=>load([null])};staffCalendarView=scope;
+    await load(stack);
+  }
+
+  async function show(kind,notice="",focusApp=null){
     if(!token||!preferred()||(partnerMode&&kind!=="finance"))return;
     if(kind==="properties"&&(!propertiesTab||preferred().role!=="owner"))return;
     if(kind==="finance"&&(!financeTab||preferred().role!==financeRole))return;
+    if(kind==="staff-calendar"&&!staffCalendarTab)return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":"Заявки агентства";
+    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
+    if(staffCalendarTab)staffCalendarTab.setAttribute("aria-current",kind==="staff-calendar"?"page":"false");
     if(propertiesTab)propertiesTab.setAttribute("aria-current",kind==="properties"?"page":"false");
     if(financeTab)financeTab.setAttribute("aria-current",kind==="finance"?"page":"false");
     $("message").textContent="Загружаю...";
     try{
       if(kind==="tasks"){await showTasks(id,view,notice);return;}
+      if(kind==="staff-calendar"){await showStaffCalendar(id,view,team.role);return;}
       if(kind==="properties"){await showProperties(id,view,notice);return;}
       if(kind==="finance"){await showFinance(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
@@ -3992,8 +4056,10 @@ function initAgencyIntake(){
       const names=new Map(linked.map(row=>[row.id,row.full_name]));
       if(kind==="applications"&&team.role==="owner")$("rows").append(intakeForm(id,view));
       if(!primary.length)$("rows").append(create("p",kind==="clients"?"Клиентов пока нет.":"Заявок пока нет."));
+      let focused;
       for(const row of primary){
         const card=create("article");
+        if(kind==="applications"&&focusApp===row.id){card.tabIndex=-1;focused=card;}
         if(kind==="clients"){
           card.append(create("h3",row.full_name),create("p",row.phone));
           if(tenantPortalGrant&&team.role==="owner")card.append(button("Доступ к кабинету",()=>openPortalGrant(id,row,view)));
@@ -4016,7 +4082,8 @@ function initAgencyIntake(){
         }
         $("rows").append(card);
       }
-      $("message").textContent=notice;
+      $("message").textContent=focusApp&&!focused?"Заявка не входит в текущий список или доступ к ней изменился.":notice;
+      focused?.focus();
     }catch(error){
       if(view!==generation||!token)return;
       $("message").textContent=errorOf(error,"Не удалось загрузить записи агентства.");
