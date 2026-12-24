@@ -12,14 +12,18 @@ const code="a5".repeat(32),emailValue="synthetic@example.invalid";
 const team=(agency_id,role)=>({agency_id,agencies:{name:agency_id===A?"Агентство А":"Бюро Б"},role});
 const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
 
-async function crm(t,{mode=flag,origin="http://127.0.0.1:25467",role="owner",handler}={}){
-  const events=[];
+async function crm(t,{mode=flag,origin="http://127.0.0.1:25467",role="owner",handler,delayClose=false}={}){
+  const events=[],closeEvents=[];
   const data={members:[team(A,role),team(B,role)],invitation:null,link:null,available:true,accepted:true};
   const dom=new JSDOM(html.replace("<main>","<main "+mode+">"),{
     url:origin,runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
       w.confirm=()=>data.accepted;
       w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
-      w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event("close"));};
+      w.HTMLDialogElement.prototype.close=function(){
+        this.open=false;
+        const emit=()=>this.dispatchEvent(new w.Event("close"));
+        if(delayClose)closeEvents.push(emit);else emit();
+      };
       w.fetch=async (path,options)=>{
         assert.equal(path,"/crm-api");
         const body=JSON.parse(options.body),{action,agency_id,client_id}=body;
@@ -54,7 +58,7 @@ async function crm(t,{mode=flag,origin="http://127.0.0.1:25467",role="owner",han
   const submit=()=>el("dialog form").dispatchEvent(new w.Event("submit",{cancelable:true}));
   el("#form").dispatchEvent(new w.Event("submit",{cancelable:true}));
   await until(()=>!el("#panel").hidden);
-  return {el,w,data,btn,status,until,clients,open,close,fill,submit,events};
+  return {el,w,data,btn,status,until,clients,open,close,fill,submit,events,closeEvents};
 }
 
 test("only owner in paired loopback can open grant dialog",async t=>{
@@ -77,6 +81,28 @@ test("explicit check, exact grant scope, first code removed after close",async t
   ui.close();assert.ok(!ui.el("body").textContent.includes(code));
   await ui.open();await ui.until(()=>ui.btn("Заменить действующий код"));
   assert.ok(!ui.el("body").textContent.includes(code));
+});
+
+test("one-time grant is scrubbed synchronously before delayed browser close after button or Escape",async t=>{
+  for(const escape of [false,true]){
+    const ui=await crm(t,{delayClose:true});
+    await ui.open();await ui.fill();ui.submit();await ui.until(()=>ui.el(".agency-portal-grant-code"));
+    const dialog=ui.el("dialog");
+    assert.ok(dialog.textContent.includes(code));
+    if(escape){
+      const cancel=new ui.w.Event("cancel",{cancelable:true});
+      // This is the native dismiss path: the browser closes unless canceled.
+      if(dialog.dispatchEvent(cancel))dialog.close();
+      assert.equal(cancel.defaultPrevented,true);
+    }else ui.close();
+    assert.equal(dialog.open,false);
+    assert.ok(dialog.isConnected,"native close event is still queued");
+    assert.equal(ui.closeEvents.length,1);
+    assert.equal(ui.el(".agency-portal-grant-code"),null);
+    assert.ok(!ui.el("body").outerHTML.includes(code));
+    ui.closeEvents.shift()();
+    assert.equal(ui.el("dialog"),null);
+  }
 });
 
 test("unknown issue repeats exact command without code disclosure; rotation needs explicit review",async t=>{
