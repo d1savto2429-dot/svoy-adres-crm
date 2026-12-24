@@ -24,7 +24,7 @@
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
 function closeSession(message=""){
-  pendingDeals.clear();pendingPropertyDrafts.clear();tenantOwnerDraftCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();
+  pendingDeals.clear();pendingPropertyDrafts.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
   token="";staffRole="";staffTelegramId=null;staffUserId=null;items=[];appScope="all";mode="apps";
@@ -1253,6 +1253,7 @@ function addPropertyDraftControl(article,item){
 // An uncertain write may outlive its dialog. Never persist financial data in browser storage.
 const pendingDeals=new Map();
 const catalogEditCommands=new Map(); // one exact uncertain command per agency and login, only in memory
+const staffViewingCommands=new Map(); // Uncertain exact operations for the current sign-in only.
 const tenantOwnerDraftCommands=new Map(); // Exact uncertain requests, in memory for this sign-in only.
 const staffChatCommands=new Map(); // Uncertain requests, in memory only for this sign-in.
 function addDealControl(article,item){
@@ -1992,6 +1993,7 @@ function initAgencyIntake(){
   const tenantStaffChat=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-chat");
   const tenantCatalogPublication=tenantPhotos&&document.querySelector("main").hasAttribute("data-tenant-catalog-publication");
   const tenantCatalogEdit=tenantCatalogPublication&&document.querySelector("main").hasAttribute("data-tenant-catalog-edit");
+  const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
   const tenantPortalGrant=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-portal-grant");
   const tenantOwnerDraft=tenantCatalogEdit&&document.querySelector("main").hasAttribute("data-tenant-owner-draft");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
@@ -2007,7 +2009,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2061,12 +2063,13 @@ function initAgencyIntake(){
     staffChatView?.dispose();staffChatView=undefined;
     ownerDraftView?.dispose();ownerDraftView=undefined;
     portalGrantView?.dispose();portalGrantView=undefined;
+    viewingView?.dispose();viewingView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
   function leave(message=""){
     clearTimeout(timer);
-    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;tenantOwnerDraftCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();
+    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;staffViewingCommands.clear();tenantOwnerDraftCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
@@ -2080,7 +2083,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2088,6 +2091,7 @@ function initAgencyIntake(){
       teams=latest;
       for(const [key,cmd] of tenantOwnerDraftCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role==="owner"))tenantOwnerDraftCommands.delete(key);
       for(const [key,cmd] of staffChatCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffChatCommands.delete(key);
+      for(const [key,cmd] of staffViewingCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffViewingCommands.delete(key);
       for(const id of publicationCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))publicationCommands.delete(id);
       for(const id of catalogEditCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))catalogEditCommands.delete(id);
       if(!teams.length){leave("Доступ к агентству отключён. Войдите заново.");return;}
@@ -2105,10 +2109,11 @@ function initAgencyIntake(){
         await staffChatView?.refresh();
         await ownerDraftView?.refresh();
         await portalGrantView?.refresh();
+        await viewingView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2116,9 +2121,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();});
+  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2134,7 +2139,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      dealCommands.clear();financeCommands.clear();publicationCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
+      dealCommands.clear();financeCommands.clear();publicationCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -2422,6 +2427,163 @@ function initAgencyIntake(){
       }else await refresh(notice);
     }
     scope={conceal,dispose,refresh};ownerDraftView=scope;d.addEventListener("close",dispose,{once:true});void refresh();
+  }
+  const viewingOpenFor=(team,record)=>tenantStaffViewings&&record.source==="portal"&&record.service==="Показ объекта"&&
+    !["Завершена","Отменена"].includes(record.status)&&
+    (team?.role==="owner"||team?.role==="realtor"&&record.assignee_user_id===staffUserId);
+  function openStaffShowing(id,record,view){
+    if(view!==generation||section!=="applications"||id!==agency||!token||!viewingOpenFor(preferred(),record)||viewingView||checking)return;
+    const session=token,{d,content,status}=dialog("Показ по заявке");
+    const commandKey=JSON.stringify([staffUserId,id,record.id]);
+    const uuid=x=>typeof x==="string"&&x.length===36&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+    const rev=x=>typeof x==="string"&&/^(0|[1-9][0-9]{0,17})$/.test(x);
+    const validPlace=x=>typeof x==="string"&&x.trim()===x&&[...x].length>=1&&[...x].length<=500&&
+      !/[\x00-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(x)&&new TextEncoder().encode(x).length<=2000;
+    const captions={schedule:"Назначение",reschedule:"Перенос",cancel:"Отмена",share:"Открытие клиенту",hide:"Скрытие от клиента"};
+    const complete={schedule:"Показ записан для сотрудников.",reschedule:"Показ перенесён и скрыт от клиента.",
+      cancel:"Показ отменён.",share:"Отметка об открытии времени сохранена.",hide:"Время скрыто от клиента."};
+    const fmt=(at)=>new Date(at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" (Новосибирск)";
+    const date=(x)=>typeof x==="string"&&Number.isFinite(Date.parse(x));
+    const localInput=(v)=>new Date(Date.parse(v)+420*60_000).toISOString().slice(0,16);
+    const toDue=(v)=>{
+      if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v))return null;
+      const due=v+":00+07:00";
+      return date(due)&&localInput(due)===v&&Date.parse(due)>Date.now()&&Date.parse(due)<=Date.now()+366*86_400_000?due:null;
+    };
+    let serial=0,controller,busy=false,scope,draft=null;
+    const live=()=>d.open&&d.isConnected&&session===token&&view===generation&&section==="applications"&&id===agency&&
+      viewingView===scope&&viewingOpenFor(preferred(),record)&&document.visibilityState!=="hidden";
+    const canUse=epoch=>live()&&epoch===serial&&!busy&&!checking;
+    const conceal=()=>{
+      ++serial;controller?.abort();controller=undefined;busy=false;
+      content.replaceChildren();if(d.open)status.textContent="Проверяю доступ к показу…";
+    };
+    const dispose=()=>{
+      conceal();draft=null;
+      if(viewingView===scope)viewingView=undefined;
+      if(d.open)d.close();
+    };
+    const denied=error=>{
+      if(![401,403,404].includes(error.status))return false;
+      staffViewingCommands.delete(commandKey);
+      if(live()){dispose();$("message").textContent="Показ или доступ к заявке недоступен.";}
+      return true;
+    };
+    const sameScope=x=>x?.agency_id===id&&x.id===record.id;
+    function validState(x){
+      if(!sameScope(x)||!uuid(x.property_id)||!rev(x.revision)||typeof x.legacy_conflict!=="boolean"||
+        !(x.share_site_id===null&&x.share_link_id===null||uuid(x.share_site_id)&&uuid(x.share_link_id))||
+        !Array.isArray(x.history)||x.history.length>25||
+        x.history.length!==Number(BigInt(x.revision)<25n?BigInt(x.revision):25n))return false;
+      let revision=BigInt(x.revision);
+      return (x.current===null||x.current&&uuid(x.current.id)&&uuid(x.current.assignee_id)&&date(x.current.due_at)&&
+        validPlace(x.current.location)&&typeof x.current.shared==="boolean")&&x.history.every(h=>h&&
+        Object.hasOwn(captions,h.operation)&&uuid(h.task_id)&&date(h.at)&&h.revision===String(revision--));
+    }
+    function validReceipt(x,p){
+      return sameScope(x)&&x.request_id===p.request_id&&x.operation===p.operation&&uuid(x.task_id)&&
+        x.revision===String(BigInt(p.expected_revision)+1n)&&
+        (p.operation==="reschedule"?x.previous_task_id===p.task_id&&x.task_id!==p.task_id:x.previous_task_id===null)&&
+        (["schedule","reschedule"].includes(p.operation)||x.task_id===p.task_id);
+    }
+    function start(x,operation,epoch,details={}){
+      if(!canUse(epoch)||staffViewingCommands.has(commandKey))return;
+      const messages={
+        schedule:"Записать показ на "+(details.due_at?fmt(details.due_at):"")+"? Время пока не будет видно клиенту. Место: "+(details.location||""),
+        reschedule:"Перенести показ на "+(details.due_at?fmt(details.due_at):"")+"? Прежнее время будет скрыто; новое нужно открыть отдельно. Место: "+(details.location||""),
+        cancel:"Отменить именно это время показа? Запись останется в истории, время будет скрыто от клиента.",
+        share:"Открыть в привязанном кабинете вид и время показа: "+(x.current?fmt(x.current.due_at):"")+"? Место и контакты не передаются. Рассылки нет.",
+        hide:"Скрыть это время из кабинета клиента? Внутренняя запись не отменяется."
+      };
+      if(!confirm(messages[operation])||!canUse(epoch)||staffViewingCommands.has(commandKey))return;
+      const body=Object.freeze({id:record.id,property_id:x.property_id,request_id:crypto.randomUUID(),expected_revision:x.revision,
+        operation,task_id:x.current?.id??null,due_at:details.due_at??null,location:details.location??null,
+        site_id:operation==="share"?x.share_site_id:null,link_id:operation==="share"?x.share_link_id:null});
+      const command=Object.freeze({agency:id,role:preferred().role,body});
+      draft=null;staffViewingCommands.set(commandKey,command);void transmit(command);
+    }
+    function render(x,epoch){
+      if(draft?.revision!==x.revision)draft=null;
+      const current=x.current;
+      if(current){
+        content.append(create("h3","Текущее время"),create("p",fmt(current.due_at)),
+          create("p","Место (только сотрудникам): "+current.location),
+          create("p",current.shared?"Отметка об открытии клиенту установлена. Доступ зависит от действующей привязки и назначения.":
+            "Время пока не открыто клиенту."));
+      }else content.append(create("p",x.legacy_conflict?
+        "Есть показ, назначенный прежним календарём. Проверьте его перед новым назначением.":"Назначенного времени нет."));
+      if(x.history.length){
+        const list=create("ol");
+        for(const h of x.history)list.append(create("li",captions[h.operation]+" · "+fmt(h.at)));
+        content.append(create("h3","История показов"),list);
+      }
+      content.append(button("Проверить состояние",()=>{if(canUse(epoch))void refresh();}));
+      const pending=staffViewingCommands.get(commandKey);
+      if(pending){
+        content.append(create("p","Исходный ответ не подтверждён: "+captions[pending.body.operation]+
+          (pending.body.due_at?" · "+fmt(pending.body.due_at):"")+". Можно повторить только эту операцию."),
+          button("Повторить ту же операцию",()=>{if(canUse(epoch))void transmit(pending);}));
+        return;
+      }
+      if(current){
+        content.append(button("Отменить показ",()=>start(x,"cancel",epoch)));
+        if(current.shared)content.append(button("Скрыть время от клиента",()=>start(x,"hide",epoch)));
+        else if(x.share_site_id&&current.assignee_id===record.assignee_user_id&&Date.parse(current.due_at)>Date.now())
+          content.append(button("Открыть время клиенту",()=>start(x,"share",epoch)));
+        else content.append(create("p","Открытие возможно для будущего показа с действующей привязкой и текущим ответственным."));
+      }
+      if(!record.assignee_user_id){content.append(create("p","Сначала назначьте ответственного в заявке."));return;}
+      if(!current&&x.legacy_conflict)return;
+      const form=create("form"),due=create("input"),place=create("input"),save=create("button",current?"Перенести показ":"Назначить время");
+      form.className="agency-create";due.type="datetime-local";due.required=true;
+      due.value=draft?.due??(current?localInput(current.due_at):"");place.required=true;place.maxLength=500;
+      place.value=draft?.place??current?.location??"";save.type="submit";
+      const remember=()=>{if(canUse(epoch))draft={revision:x.revision,due:due.value,place:place.value};};
+      due.oninput=remember;place.oninput=remember;
+      form.append(label("Время показа по Новосибирску",due),label("Место для сотрудников",place),save);
+      form.onsubmit=e=>{
+        e.preventDefault();if(!canUse(epoch))return;
+        const stamp=toDue(due.value),location=place.value.trim();
+        if(!stamp||!validPlace(location)){status.textContent="Укажите будущее время по Новосибирску и место для сотрудников.";return;}
+        start(x,current?"reschedule":"schedule",epoch,{due_at:stamp,location});
+      };
+      content.append(form);
+    }
+    async function refresh(notice=""){
+      if(!live())return;
+      conceal();const epoch=serial;controller=new AbortController();
+      try{
+        const x=await scoped("tenant_staff_viewing_state",id,{id:record.id},controller.signal);
+        if(!live()||serial!==epoch)return;
+        if(!validState(x))throw Error("Invalid current appointment");
+        render(x,epoch);status.textContent=notice;
+      }catch(error){
+        if(!live()||serial!==epoch||denied(error))return;
+        content.replaceChildren(button("Проверить состояние",()=>{if(canUse(epoch))void refresh(notice);}));
+        status.textContent=(notice?notice+" ":"")+"Не удалось проверить актуальное состояние показа.";
+      }
+    }
+    async function transmit(command){
+      if(!canUse(serial)||staffViewingCommands.get(commandKey)!==command)return;
+      conceal();const epoch=serial;busy=true;controller=new AbortController();status.textContent="Сохраняю операцию…";
+      let notice;
+      try{
+        const result=await scoped("tenant_staff_viewing_command",id,command.body,controller.signal);
+        if(!validReceipt(result,command.body))throw Error("No matching receipt");
+        if(staffViewingCommands.get(commandKey)===command)staffViewingCommands.delete(commandKey);
+        notice=complete[command.body.operation];
+      }catch(error){
+        if(!live()||serial!==epoch||denied(error))return;
+        if([400,409].includes(error.status)){
+          staffViewingCommands.delete(commandKey);
+          notice=error.status===409?"Состояние изменилось или время уже занято. Проверьте данные перед новой операцией.":
+            "Команда отклонена. Проверьте данные.";
+        }else notice="Сохранение не подтверждено. Повтор использует ту же операцию.";
+      }
+      if(live()&&serial===epoch)await refresh(notice);
+    }
+    scope={conceal,dispose,refresh};viewingView=scope;
+    d.addEventListener("close",dispose,{once:true});void refresh();
   }
   const chatOpenFor=(team,record)=>tenantStaffChat&&!["Завершена","Отменена"].includes(record.status)&&
     (team?.role==="owner"||team?.role==="realtor"&&record.assignee_user_id===staffUserId);
@@ -3848,6 +4010,7 @@ function initAgencyIntake(){
           card.append(button("История",()=>void history(id,row,view)));
           if(tenantDealRead)card.append(button("Сделка",()=>readDeal(id,row,view)));
           if(ownerDraftOpenFor(team,row))card.append(button("Карточка объекта",()=>openOwnerDraft(id,row,view)));
+          if(viewingOpenFor(team,row))card.append(button("Управление показом",()=>openStaffShowing(id,row,view)));
           if(chatOpenFor(team,row))card.append(button("Переписка с клиентом",()=>openStaffChat(id,row,view)));
           if(tenantDocuments&&team.role==="owner")card.append(button("Документы",()=>void documents(id,row,view)));
         }
