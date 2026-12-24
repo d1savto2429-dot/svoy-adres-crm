@@ -226,3 +226,49 @@ test("owner month archive has two independent actions and retries unchanged conf
   const sent=calls.filter(b=>b.action==="tenant_finance_month_close");
   assert.deepEqual(sent[1],sent[2]);assert.equal(sent[0].confirm,false);assert.equal(sent[1].confirm,true);
 });
+
+test("owner expense plan form keeps exact plan/actual and retries only payment command",async t=>{
+  const membership={agency_id:id,role:"owner",agencies:{name:"Агентство А"}};
+  const calls=[];let row=null,lose=true;
+  const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-tasks data-tenant-deal-read data-tenant-finance-read data-tenant-finance-write data-tenant-finance-month-close data-tenant-finance-plans>"),{
+    url:"http://127.0.0.1:25457",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+      w.confirm=()=>true;
+      w.fetch=async(_url,options)=>{
+        const b=JSON.parse(options.body);calls.push(b);
+        if(b.action==="tenant_login")return Response.json({token:"fixture",user_id:operation,memberships:[membership]});
+        if(b.action==="tenant_memberships")return Response.json([membership]);
+        if(b.action==="tenant_finance_read")return Response.json({agency_id:id,from:b.from,to_exclusive:b.to_exclusive,income_kopecks:"0",expense_kopecks:"0",net_kopecks:"0",transfer_kopecks:"0",pending_count:"0",rows:[],has_more:false,next_cursor:null});
+        if(b.action==="tenant_finance_month_archive")return Response.json({agency_id:id,rows:[],has_more:false,next_cursor:null});
+        if(b.action==="tenant_finance_plans")return Response.json({agency_id:id,rows:row?[row]:[],has_more:false,next_cursor:null});
+        if(b.action==="tenant_finance_plan_expense"){
+          row={agency_id:id,id:operation,title:b.title,amount_kopecks:b.amount_kopecks,due_at:b.due_at,reminder_minutes:b.reminder_minutes,created_at:approved_at,task_id:operation,paid_operation_id:null,paid_amount_kopecks:null,paid_at:null};
+          return Response.json(row);
+        }
+        if(b.action==="tenant_finance_pay_plan"){
+          row={...row,paid_operation_id:operation,paid_amount_kopecks:b.amount_kopecks,paid_at:approved_at};
+          if(lose){lose=false;throw Error("lost receipt");}return Response.json(row);
+        }
+        return Response.json([]);
+      };
+    }
+  });
+  t.after(()=>dom.window.close());const w=dom.window,doc=w.document;
+  const button=caption=>[...doc.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+  const wait=async fn=>{for(let n=0;n<200;n++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing expense plan state");};
+  doc.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));await wait(()=>button("Финансы"));button("Финансы").click();
+  await wait(()=>button("Создать план расхода"));
+  doc.querySelector('[aria-label="Название расхода"]').value="office rent";
+  doc.querySelector('[aria-label="Плановая сумма, ₽"]').value="9999999999,99";
+  doc.querySelector('[aria-label="Срок расхода по Новосибирску"]').value="2099-01-01T12:30";
+  doc.querySelector('[aria-label="Напоминание о расходе"]').value="60";
+  doc.querySelector("#tenant-finance-plans form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>button("Подтвердить расход"));
+  assert.equal(calls.find(b=>b.action==="tenant_finance_plan_expense").amount_kopecks,"999999999999");
+  assert.equal(calls.find(b=>b.action==="tenant_finance_plan_expense").due_at,"2099-01-01T12:30:00+07:00");
+  doc.querySelector('[aria-label="Фактическая сумма, ₽"]').value="123,45";
+  doc.querySelector("#tenant-finance-plans article form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+  await wait(()=>button("Повторить операцию")&&!button("Повторить операцию").disabled);
+  button("Повторить операцию").click();
+  await wait(()=>doc.querySelector("#tenant-finance-plans")?.textContent.includes("Учтено: 123,45 ₽")&&!button("Повторить операцию"));
+  const pay=calls.filter(b=>b.action==="tenant_finance_pay_plan");assert.equal(pay.length,2);assert.deepEqual(pay[0],pay[1]);assert.equal(pay[0].amount_kopecks,"12345");
+});
