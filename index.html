@@ -1997,6 +1997,8 @@ function initAgencyIntake(){
   const tenantCatalogEdit=tenantCatalogPublication&&document.querySelector("main").hasAttribute("data-tenant-catalog-edit");
   const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
   const tenantStaffMatching=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-matching");
+  const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
+  const collectionCommands=new Map();
   const tenantStaffCalendar=tenantStaffViewings&&document.querySelector("main").hasAttribute("data-tenant-staff-calendar");
   const tenantPortalGrant=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-portal-grant");
   const tenantOwnerDraft=tenantCatalogEdit&&document.querySelector("main").hasAttribute("data-tenant-owner-draft");
@@ -2076,7 +2078,7 @@ function initAgencyIntake(){
   }
   function leave(message=""){
     clearTimeout(timer);
-    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;staffViewingCommands.clear();tenantOwnerDraftCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();
+    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;collectionCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
@@ -2098,6 +2100,7 @@ function initAgencyIntake(){
       teams=latest;
       for(const [key,cmd] of tenantOwnerDraftCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role==="owner"))tenantOwnerDraftCommands.delete(key);
       for(const [key,cmd] of staffChatCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffChatCommands.delete(key);
+      for(const [key,cmd] of collectionCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))collectionCommands.delete(key);
       for(const [key,cmd] of staffViewingCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffViewingCommands.delete(key);
       for(const id of publicationCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))publicationCommands.delete(id);
       for(const id of catalogEditCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))catalogEditCommands.delete(id);
@@ -2147,7 +2150,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      dealCommands.clear();financeCommands.clear();publicationCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
+      dealCommands.clear();financeCommands.clear();publicationCommands.clear();collectionCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -2458,13 +2461,18 @@ function initAgencyIntake(){
     const form=create("form");form.className="agency-create";
     const submit=create("button","Найти опубликованные объекты");submit.type="submit";
     const results=create("div");results.setAttribute("aria-live","polite");
+    const collection=create("section"),chosen=new Map(),commandKey=JSON.stringify([staffUserId,id,record.id]);
+    let collectionState=null;
     form.append(label("Сделка",operation),label("Тип объекта",kind),label("Цена от, ₽",minPrice),label("Цена до, ₽",maxPrice),
       label("Площадь от, м²",minArea),label("Площадь до, м²",maxArea),label("Точное число комнат (0 — студия)",rooms),submit);
-    content.append(create("p","Подбор по указанным фильтрам из опубликованных объектов агентства. Ничего не сохраняется и не отправляется."),form,results);
+    content.append(create("p",tenantStaffCollections?
+      "Поиск ничего не сохраняет. Подборку можно сохранить и отдельно открыть в кабинете.":
+      "Подбор по указанным фильтрам из опубликованных объектов агентства. Ничего не сохраняется и не отправляется."),form,results);
+    if(tenantStaffCollections)content.append(collection);
     let scope,controller,serial=0;
     const live=()=>d.open&&d.isConnected&&matchingView===scope&&session===token&&view===generation&&section==="applications"&&
       id===agency&&preferred()?.role===role&&document.visibilityState!=="hidden";
-    const conceal=()=>{++serial;controller?.abort();controller=undefined;results.replaceChildren();status.textContent="";submit.disabled=false;};
+    const conceal=()=>{++serial;controller?.abort();controller=undefined;results.replaceChildren();chosen.clear();collectionState=null;resetCollection();status.textContent="";submit.disabled=false;};
     const dispose=()=>{conceal();form.reset();if(matchingView===scope)matchingView=undefined;if(d.open)d.close();};
     const normalized=(input,pattern)=>{
       const raw=input.value.trim().replace(",",".");
@@ -2507,6 +2515,109 @@ function initAgencyIntake(){
       }
       return true;
     };
+    const collectionUuid=x=>typeof x==="string"&&x.length===36&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+    function resetCollection(){
+      collection.replaceChildren();
+      if(tenantStaffCollections)collection.append(button("Открыть подборку",()=>void loadCollection()));
+    }
+    const collectionScope=x=>x?.agency_id===id&&x.application_id===record.id;
+    function validCollection(x){
+      if(!collectionScope(x)||x.role!==role||!Number.isInteger(x.revision)||x.revision<0||x.revision>2147483647||
+        !Array.isArray(x.rows)||x.rows.length>8||!Number.isInteger(x.missing)||x.missing<0||x.rows.length+x.missing>8||
+        !(x.share_site_id===null&&x.share_link_id===null||collectionUuid(x.share_site_id)&&collectionUuid(x.share_link_id))||
+        typeof x.has_share!=="boolean"||typeof x.shared!=="boolean"||
+        x.shared&&(!x.has_share||!x.share_site_id||x.missing||!x.rows.length))return false;
+      const seen=new Set();
+      return x.rows.every(row=>{
+        if(!row||!collectionUuid(row.id)||seen.has(row.id)||typeof row.title!=="string"||!row.title.trim()||[...row.title].length>120)return false;
+        seen.add(row.id);return true;
+      });
+    }
+    const collLive=turn=>live()&&serial===turn&&!checking;
+    function displayCollection(notice=""){
+      if(!collectionState)return;
+      const x=collectionState,turn=serial;
+      collection.replaceChildren(create("h3","Подборка по заявке"));
+      if(notice)collection.append(create("p",notice));
+      const rows=create("ul");
+      for(const row of x.rows)rows.append(create("li",row.title));
+      if(x.rows.length)collection.append(rows);
+      else if(!x.missing)collection.append(create("p","Подборка ещё не сохранена."));
+      if(x.missing)collection.append(create("p","Некоторые карточки изменились или сняты. Заново выберите объекты."));
+      if(x.has_share)collection.append(create("p",x.shared?"Доступ к подборке разрешён для текущей привязки.":
+        "Прежний доступ больше не подтверждён. Перед новой выдачей отзовите его."));
+      const pending=collectionCommands.get(commandKey);
+      if(pending){
+        collection.append(create("p","Ответ не подтверждён. Можно повторить только эту операцию."),
+          button("Повторить ту же операцию",()=>{if(collLive(turn))void changeCollection(pending);}));
+        return;
+      }
+      collection.append(create("p","Выбрано: "+chosen.size+" из 8"),
+        button("Сохранить выбранные",()=>{
+          if(!collLive(turn)||!chosen.size||x!==collectionState)return;
+          const selections=[...chosen];
+          if(!confirm("Сохранить подборку: "+selections.map(([,title])=>title).join(", ")+
+            "? Если доступ уже открыт, он будет закрыт. Ничего не отправляется.")||!collLive(turn)||x!==collectionState)return;
+          initiate("save",x,selections.map(([key])=>key));
+        }));
+      if(x.has_share)collection.append(button("Отозвать доступ к подборке",()=>{
+        if(collLive(turn)&&confirm("Отозвать доступ к этой подборке?")&&collLive(turn)&&x===collectionState)initiate("hide",x);
+      }));
+      else if(x.share_site_id&&x.rows.length&&!x.missing)collection.append(button("Разрешить доступ к подборке",()=>{
+        if(collLive(turn)&&confirm("Разрешить доступ к этим карточкам в текущем привязанном кабинете: "+
+          x.rows.map(row=>row.title).join(", ")+"? Сообщение не отправится.")&&collLive(turn)&&x===collectionState)initiate("share",x);
+      }));
+      else if(x.rows.length)collection.append(create("p","Для выдачи нужна актуальная подборка и одна действующая привязка клиента."));
+    }
+    function initiate(operation,x,ids=null){
+      if(controller||collectionCommands.has(commandKey))return;
+      const command={agency:id,role,body:{id:record.id,request_id:crypto.randomUUID(),expected_revision:x.revision,operation,ids,
+        site_id:operation==="share"?x.share_site_id:null,link_id:operation==="share"?x.share_link_id:null}};
+      collectionCommands.set(commandKey,command);void changeCollection(command);
+    }
+    function collectionDenied(error){
+      if(![401,403,404].includes(error.status))return false;
+      collectionCommands.delete(commandKey);dispose();$("message").textContent="Подборка недоступна для этой заявки.";return true;
+    }
+    async function loadCollection(notice=""){
+      const turn=serial;
+      if(!collLive(turn)||controller)return;
+      const own=new AbortController();controller=own;
+      collectionState=null;collection.replaceChildren(create("p","Проверяю подборку…"));
+      try{
+        const data=await scoped("tenant_staff_collection_state",id,{id:record.id},own.signal);
+        if(!collLive(turn))return;
+        if(!validCollection(data))throw Error("Invalid collection state");
+        collectionState=data;displayCollection(notice);
+      }catch(error){
+        if(!collLive(turn)||collectionDenied(error))return;
+        resetCollection();collection.prepend(create("p","Не удалось перечитать подборку."));
+      }finally{if(controller===own)controller=undefined;}
+    }
+    async function changeCollection(command){
+      const turn=serial;
+      if(!collLive(turn)||controller||collectionCommands.get(commandKey)!==command)return;
+      const own=new AbortController();controller=own;
+      collection.replaceChildren(create("p","Проверяю операцию…"));
+      let notice;
+      try{
+        const x=await scoped("tenant_staff_collection_command",id,command.body,own.signal);
+        if(!collLive(turn))return;
+        if(!collectionScope(x)||x.command_id!==command.body.request_id||x.revision!==command.body.expected_revision+1)
+          throw Error("Invalid collection receipt");
+        collectionCommands.delete(commandKey);
+        for(const box of results.querySelectorAll('input[type="checkbox"]'))box.checked=false;
+        chosen.clear();
+        notice=command.body.operation==="save"?"Подборка сохранена без выдачи доступа.":
+          command.body.operation==="share"?"Разрешение доступа сохранено. Сообщение не отправлено.":"Доступ отозван.";
+      }catch(error){
+        if(!collLive(turn)||collectionDenied(error))return;
+        if([400,409].includes(error.status)){collectionCommands.delete(commandKey);notice="Подборка или карточки изменились. Проверьте текущий список.";}
+        else{displayCollection("Не удалось подтвердить результат.");return;}
+      }finally{if(controller===own)controller=undefined;}
+      if(collLive(turn))void loadCollection(notice);
+    }
+    resetCollection();
     function render(data){
       if(!data.rows.length){results.append(create("p","Опубликованных объектов по этим условиям нет."));return;}
       if(data.has_more)results.append(create("p","Показаны первые 20 вариантов. Уточните фильтры, чтобы сузить список."));
@@ -2517,13 +2628,24 @@ function initAgencyIntake(){
           row.area_m2===null?"Площадь не указана":decimalDisplay(row.area_m2)+" м²",
           row.rooms===null?"Комнаты не указаны":row.rooms===0?"Студия":"Комнат: "+row.rooms
         ].join(" · ")));
+        if(tenantStaffCollections){
+          const pick=create("input");pick.type="checkbox";
+          pick.onchange=()=>{
+            if(!live()||checking||controller){pick.checked=chosen.has(row.id);return;}
+            if(pick.checked&&chosen.size>=8){pick.checked=false;status.textContent="Можно выбрать до 8 объектов.";return;}
+            if(pick.checked)chosen.set(row.id,row.title);else chosen.delete(row.id);
+            status.textContent="";
+            if(collectionState)displayCollection();else if(chosen.size)void loadCollection();
+          };
+          card.append(label("Выбрать: "+row.title,pick));
+        }
         results.append(card);
       }
     }
     form.oninput=()=>conceal();
     form.onsubmit=async event=>{
       event.preventDefault();
-      if(!live()||checking||submit.disabled)return;
+      if(!live()||checking||submit.disabled||controller)return;
       conceal();const turn=serial;
       let criteria;
       try{criteria=getCriteria();}
