@@ -66,7 +66,16 @@ if(r.status===401){
 if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
 if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
-if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){const version=++requestVersion;try{const data=await api(action,action==="apps"?{scope}:undefined);if(version!==requestVersion||!token)return;items=data;mode=action;if(action==="apps")appScope=scope;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
+if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
+  const version=++requestVersion,session=token;
+  try{
+    const data=await api(action,action==="apps"?{scope}:undefined);
+    if(version!==requestVersion||!token||session!==token)return false;
+    if(!Array.isArray(data))throw Error("Не удалось обновить список.");
+    items=data;mode=action;if(action==="apps")appScope=scope;
+    $("search").value="";$("filter").value="";render();return true;
+  }catch(e){if(version===requestVersion&&session===token&&token)$("message").textContent=e.message;return false;}
+}const intakeTrash={
   apps:{kind:"application",title:"Корзина заявок"},
   clients:{kind:"client",title:"Корзина клиентов"}
 };
@@ -1807,12 +1816,49 @@ inputs[key]=i;l.append(i);form.append(l,document.createElement("br"))}if(!client
   const sync=()=>{const rent=inputs.operation.value==="rent";inputs.rent_commission_percent.disabled=!rent;inputs.rent_commission_percent.parentElement.hidden=!rent;};
   inputs.operation.addEventListener("change",sync);sync();
 }
-const save=document.createElement("button");save.textContent="Сохранить";const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Отмена";cancel.onclick=()=>d.close();const msg=document.createElement("p");msg.setAttribute("role","status");form.append(save,cancel,msg);d.append(form);document.body.append(d);d.addEventListener("close",()=>d.remove());form.onsubmit=async e=>{e.preventDefault();save.disabled=true;const values={id:item.id};for(const [key,i] of Object.entries(inputs)){
-  const value=i.value.trim();
-  if(["price_rub","rooms","rent_commission_percent"].includes(key))values[key]=!value||i.disabled?null:Number(value);
-  else if(key==="area_m2")values[key]=value?value.replace(",","."):null;
-  else values[key]=value;
-}if(!client)values.client_id=item.client_id??null;try{await api(action,values);d.close();await load(client?"clients":"properties")}catch(e){msg.textContent=e.message;save.disabled=false}};d.showModal()} async function change(item,values){try{const result=await api("change",{id:item.id,...values});await load("apps");$("message").textContent=result.notified?"Сохранено. Клиент уведомлён.":"Сохранено. Уведомление не подтверждено."}catch(e){$("message").textContent=e.message}}function addViewingControl(article,item){
+const save=document.createElement("button");save.textContent="Сохранить";
+const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Отмена";cancel.onclick=()=>d.close();
+const msg=document.createElement("p");msg.setAttribute("role","status");form.append(save,cancel,msg);d.append(form);
+document.body.append(d);d.addEventListener("close",()=>d.remove());
+const holdForPropertyList=action==="property_edit",session=token;
+let busy=false,confirmed=false;
+const current=()=>d.open&&d.isConnected&&session===token&&!!token&&(!holdForPropertyList||mode==="properties");
+d.addEventListener("cancel",event=>{if(holdForPropertyList&&busy)event.preventDefault();});
+async function refreshSavedProperty(){
+  if(!current())return;
+  msg.textContent="Карточка сохранена. Обновляю список…";
+  // Keep the modal, and remove old action buttons as soon as the save is known
+  // to be committed. A failed list read must never resubmit this edit.
+  items=[];$("rows").replaceChildren();
+  const refreshed=await load("properties");
+  if(!current())return;
+  if(refreshed){d.close();return;}
+  msg.textContent="Карточка сохранена, но список не обновился. Повторите только обновление.";
+  save.textContent="Обновить список";cancel.textContent="Закрыть";
+}
+form.onsubmit=async e=>{
+  e.preventDefault();if(busy||!current())return;
+  busy=true;save.disabled=true;if(holdForPropertyList)cancel.disabled=true;
+  try{
+    if(confirmed){await refreshSavedProperty();return;}
+    const values={id:item.id};for(const [key,i] of Object.entries(inputs)){
+      const value=i.value.trim();
+      if(["price_rub","rooms","rent_commission_percent"].includes(key))values[key]=!value||i.disabled?null:Number(value);
+      else if(key==="area_m2")values[key]=value?value.replace(",","."):null;
+      else values[key]=value;
+    }
+    if(!client)values.client_id=item.client_id??null;
+    const saved=await api(action,values);
+    if(!current())return;
+    if(holdForPropertyList){
+      if(saved?.ok!==true||saved.id!==item.id)throw Error("Сохранение не подтверждено. Проверьте карточку перед повтором.");
+      confirmed=true;for(const field of Object.values(inputs))field.disabled=true;
+      await refreshSavedProperty();
+    }else{d.close();await load(client?"clients":"properties");}
+  }catch(error){if(current())msg.textContent=error.message;}
+  finally{busy=false;if(current()){save.disabled=false;cancel.disabled=false;}}
+};
+d.showModal()} async function change(item,values){try{const result=await api("change",{id:item.id,...values});await load("apps");$("message").textContent=result.notified?"Сохранено. Клиент уведомлён.":"Сохранено. Уведомление не подтверждено."}catch(e){$("message").textContent=e.message}}function addViewingControl(article,item){
   if(!item.property?.title||item.assigned_telegram_id==null||["Завершена","Отменена"].includes(item.status)||
      (staffRole!=="owner"&&String(item.assigned_telegram_id)!==String(staffTelegramId)))return;
   const booked=item.upcoming_viewing;
