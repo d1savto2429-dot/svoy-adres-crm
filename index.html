@@ -22,7 +22,7 @@
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
 function closeSession(message=""){
-  pendingDeals.clear();pendingPropertyDrafts.clear();staffChatCommands.clear();
+  pendingDeals.clear();pendingPropertyDrafts.clear();staffChatCommands.clear();catalogEditCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
   token="";staffRole="";staffTelegramId=null;staffUserId=null;items=[];appScope="all";mode="apps";
@@ -65,8 +65,17 @@ if(r.status===401){
 }
 if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
-if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
-if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){const version=++requestVersion;try{const data=await api(action,action==="apps"?{scope}:undefined);if(version!==requestVersion||!token)return;items=data;mode=action;if(action==="apps")appScope=scope;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
+if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
+if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
+  const version=++requestVersion,session=token;
+  try{
+    const data=await api(action,action==="apps"?{scope}:undefined);
+    if(version!==requestVersion||!token||session!==token)return false;
+    if(!Array.isArray(data))throw Error("Не удалось обновить список.");
+    items=data;mode=action;if(action==="apps")appScope=scope;
+    $("search").value="";$("filter").value="";render();return true;
+  }catch(e){if(version===requestVersion&&session===token&&token)$("message").textContent=e.message;return false;}
+}const intakeTrash={
   apps:{kind:"application",title:"Корзина заявок"},
   clients:{kind:"client",title:"Корзина клиентов"}
 };
@@ -1241,6 +1250,7 @@ function addPropertyDraftControl(article,item){
 }
 // An uncertain write may outlive its dialog. Never persist financial data in browser storage.
 const pendingDeals=new Map();
+const catalogEditCommands=new Map(); // one exact uncertain command per agency and login, only in memory
 const staffChatCommands=new Map(); // Uncertain requests, in memory only for this sign-in.
 function addDealControl(article,item){
   const owner=staffRole==="owner";
@@ -1806,12 +1816,49 @@ inputs[key]=i;l.append(i);form.append(l,document.createElement("br"))}if(!client
   const sync=()=>{const rent=inputs.operation.value==="rent";inputs.rent_commission_percent.disabled=!rent;inputs.rent_commission_percent.parentElement.hidden=!rent;};
   inputs.operation.addEventListener("change",sync);sync();
 }
-const save=document.createElement("button");save.textContent="Сохранить";const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Отмена";cancel.onclick=()=>d.close();const msg=document.createElement("p");msg.setAttribute("role","status");form.append(save,cancel,msg);d.append(form);document.body.append(d);d.addEventListener("close",()=>d.remove());form.onsubmit=async e=>{e.preventDefault();save.disabled=true;const values={id:item.id};for(const [key,i] of Object.entries(inputs)){
-  const value=i.value.trim();
-  if(["price_rub","rooms","rent_commission_percent"].includes(key))values[key]=!value||i.disabled?null:Number(value);
-  else if(key==="area_m2")values[key]=value?value.replace(",","."):null;
-  else values[key]=value;
-}if(!client)values.client_id=item.client_id??null;try{await api(action,values);d.close();await load(client?"clients":"properties")}catch(e){msg.textContent=e.message;save.disabled=false}};d.showModal()} async function change(item,values){try{const result=await api("change",{id:item.id,...values});await load("apps");$("message").textContent=result.notified?"Сохранено. Клиент уведомлён.":"Сохранено. Уведомление не подтверждено."}catch(e){$("message").textContent=e.message}}function addViewingControl(article,item){
+const save=document.createElement("button");save.textContent="Сохранить";
+const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Отмена";cancel.onclick=()=>d.close();
+const msg=document.createElement("p");msg.setAttribute("role","status");form.append(save,cancel,msg);d.append(form);
+document.body.append(d);d.addEventListener("close",()=>d.remove());
+const holdForPropertyList=action==="property_edit",session=token;
+let busy=false,confirmed=false;
+const current=()=>d.open&&d.isConnected&&session===token&&!!token&&(!holdForPropertyList||mode==="properties");
+d.addEventListener("cancel",event=>{if(holdForPropertyList&&busy)event.preventDefault();});
+async function refreshSavedProperty(){
+  if(!current())return;
+  msg.textContent="Карточка сохранена. Обновляю список…";
+  // Keep the modal, and remove old action buttons as soon as the save is known
+  // to be committed. A failed list read must never resubmit this edit.
+  items=[];$("rows").replaceChildren();
+  const refreshed=await load("properties");
+  if(!current())return;
+  if(refreshed){d.close();return;}
+  msg.textContent="Карточка сохранена, но список не обновился. Повторите только обновление.";
+  save.textContent="Обновить список";cancel.textContent="Закрыть";
+}
+form.onsubmit=async e=>{
+  e.preventDefault();if(busy||!current())return;
+  busy=true;save.disabled=true;if(holdForPropertyList)cancel.disabled=true;
+  try{
+    if(confirmed){await refreshSavedProperty();return;}
+    const values={id:item.id};for(const [key,i] of Object.entries(inputs)){
+      const value=i.value.trim();
+      if(["price_rub","rooms","rent_commission_percent"].includes(key))values[key]=!value||i.disabled?null:Number(value);
+      else if(key==="area_m2")values[key]=value?value.replace(",","."):null;
+      else values[key]=value;
+    }
+    if(!client)values.client_id=item.client_id??null;
+    const saved=await api(action,values);
+    if(!current())return;
+    if(holdForPropertyList){
+      if(saved?.ok!==true||saved.id!==item.id)throw Error("Сохранение не подтверждено. Проверьте карточку перед повтором.");
+      confirmed=true;for(const field of Object.values(inputs))field.disabled=true;
+      await refreshSavedProperty();
+    }else{d.close();await load(client?"clients":"properties");}
+  }catch(error){if(current())msg.textContent=error.message;}
+  finally{busy=false;if(current()){save.disabled=false;cancel.disabled=false;}}
+};
+d.showModal()} async function change(item,values){try{const result=await api("change",{id:item.id,...values});await load("apps");$("message").textContent=result.notified?"Сохранено. Клиент уведомлён.":"Сохранено. Уведомление не подтверждено."}catch(e){$("message").textContent=e.message}}function addViewingControl(article,item){
   if(!item.property?.title||item.assigned_telegram_id==null||["Завершена","Отменена"].includes(item.status)||
      (staffRole!=="owner"&&String(item.assigned_telegram_id)!==String(staffTelegramId)))return;
   const booked=item.upcoming_viewing;
@@ -1941,6 +1988,7 @@ function initAgencyIntake(){
   const tenantPhotos=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
   const tenantStaffChat=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-chat");
   const tenantCatalogPublication=tenantPhotos&&document.querySelector("main").hasAttribute("data-tenant-catalog-publication");
+  const tenantCatalogEdit=tenantCatalogPublication&&document.querySelector("main").hasAttribute("data-tenant-catalog-edit");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
   const tenantDealWrite=!partnerMode&&tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
   const tenantFinanceRead=tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-finance-read");
@@ -1954,7 +2002,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,dealView,financeView,staffChatView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2002,6 +2050,7 @@ function initAgencyIntake(){
     generation++;
     propertyView?.abort();propertyView=undefined;
     publicationView?.dispose();publicationView=undefined;
+    catalogEditView?.dispose();catalogEditView=undefined;
     dealView?.dispose();dealView=undefined;
     financeView?.dispose();financeView=undefined;
     staffChatView?.dispose();staffChatView=undefined;
@@ -2024,7 +2073,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();staffChatView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2032,6 +2081,7 @@ function initAgencyIntake(){
       teams=latest;
       for(const [key,cmd] of staffChatCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffChatCommands.delete(key);
       for(const id of publicationCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))publicationCommands.delete(id);
+      for(const id of catalogEditCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))catalogEditCommands.delete(id);
       if(!teams.length){leave("Доступ к агентству отключён. Войдите заново.");return;}
       if(!preferred()||preferred()?.role!==previous?.role){
         for(const [key,cmd] of staffChatCommands)if(cmd.agency===agency)staffChatCommands.delete(key);
@@ -2043,6 +2093,7 @@ function initAgencyIntake(){
         await dealView?.refresh();
         await financeView?.refresh();
         await publicationView?.refresh();
+        await catalogEditView?.refresh();
         await staffChatView?.refresh();
       }
     }catch(error){
@@ -2055,9 +2106,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();staffChatView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>staffChatView?.conceal());
+  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2073,7 +2124,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      dealCommands.clear();financeCommands.clear();publicationCommands.clear();staffChatCommands.clear();token=result.token;staffUserId=result.user_id;
+      dealCommands.clear();financeCommands.clear();publicationCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -2598,7 +2649,8 @@ function initAgencyIntake(){
     $("message").textContent=notice;
   }
   function reviewCatalogPublication(id,row,scope){
-    if(!tenantCatalogPublication||!scope.live()||publicationView||checking)return;
+    if(!tenantCatalogPublication||!scope.live()||publicationView||catalogEditView||checking)return;
+    if(catalogEditCommands.has(id)){$("message").textContent="Сначала проверьте неподтверждённое редактирование объекта.";return;}
     const pending=publicationCommands.get(id);
     if(pending&&pending.body.id!==row.id){$("message").textContent="Сначала проверьте прежнюю команду публикации по её объекту.";return;}
     const {d,content,status}=dialog("Публикация объекта");
@@ -2705,6 +2757,180 @@ function initAgencyIntake(){
     d.addEventListener("close",()=>{close();if(publicationView===handle)publicationView=undefined;},{once:true});
     void refresh();
   }
+  function editCatalogProperty(id,row,scope){
+    if(!tenantCatalogEdit||!scope.live()||publicationView||catalogEditView||checking)return;
+    if(publicationCommands.has(id)){$("message").textContent="Сначала проверьте неподтверждённую публикацию объекта.";return;}
+    const pending=catalogEditCommands.get(id);
+    if(pending&&pending.body.id!==row.id){$("message").textContent="Сначала проверьте прежнее редактирование по его объекту.";return;}
+    const {d,content,status}=dialog("Редактирование карточки");
+    const abort=new AbortController();
+    const available=()=>scope.live()&&d.open&&!abort.signal.aborted&&document.visibilityState==="visible";
+    const revision=x=>typeof x==="string"&&/^(0|[1-9][0-9]{0,18})$/.test(x)&&BigInt(x)<=9223372036854775807n;
+    const stamp=x=>x===null||typeof x==="string"&&Number.isFinite(Date.parse(x));
+    const text=(x,max,multiline=false)=>typeof x==="string"&&[...x].length<=max&&
+      !/[\x00-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(multiline?x.replace(/[\n\t]/g,""):x);
+    const nullable=(x,test)=>x===null||test(x);
+    const kinds={apartment:"Квартира",house:"Дом",land:"Участок",commercial:"Коммерческая недвижимость",other:"Другое"};
+    const operations={sale:"Продажа",rent:"Аренда"};
+    const price=/^(0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/;
+    const area=/^(0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?$/;
+    const rooms=/^([0-9]|[12][0-9]|30)$/;
+    const commission=/^(5[0-9]|6[0-9]|70)$/;
+    const digit=(x,pattern)=>typeof x==="string"&&pattern.test(x);
+    const integer=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
+    let version=0,busy=false,draft=null,current=null,afterWrite=null,writeNotice="";
+    const dispose=()=>{abort.abort();draft=null;current=null;afterWrite=null;content.replaceChildren();if(d.open)d.close();};
+    const stateNotice=msg=>{content.replaceChildren();status.textContent=msg;};
+    const conceal=()=>{version++;current=null;stateNotice("Проверяю доступ…");};
+    const deny=error=>{
+      if(![401,403,404].includes(error.status))return false;
+      catalogEditCommands.delete(id);
+      clearView();
+      $("message").textContent=error.status===404?"Объект больше недоступен.":"Нет доступа к редактированию.";
+      if(error.status===403)void verifyAccess();
+      return true;
+    };
+    function renderPending(command){
+      stateNotice("Сохранение не подтверждено. Можно повторить только ту же команду.");
+      content.append(create("p",command.body.fields.title),button("Повторить сохранение",()=>void transmit(command)));
+    }
+    function renderForm(x,notice,epoch){
+      const form=create("form");form.className="agency-create";
+      const inputs={};
+      const schema=[
+        ["title","Название",200],["address","Адрес",300],["kind","Тип",kinds],["operation","Назначение",operations],
+        ["price_rub","Цена, ₽",16,"decimal"],["area_m2","Площадь, м²",12,"decimal"],
+        ["rooms","Комнат (0 — студия)",2,"numeric"],["description","Публичное описание",3000],
+        ["rent_commission_percent","Комиссия с арендатора, %",2,"numeric"]
+      ];
+      for(const [key,caption,limit,inputMode] of schema){
+        const field=create(typeof limit==="object"?"select":key==="description"?"textarea":"input");
+        if(typeof limit==="object")field.replaceChildren(...Object.entries(limit).map(([v,name])=>new Option(name,v)));
+        else field.maxLength=limit*2;
+        if(inputMode)field.inputMode=inputMode;
+        field.required=key==="title";
+        field.value=draft?.fields[key]??x[key]??"";
+        inputs[key]=field;form.append(label(caption,field));
+      }
+      const commissionLabel=inputs.rent_commission_percent.closest("label");
+      function syncCommission(){
+        const rent=inputs.operation.value==="rent";
+        commissionLabel.hidden=!rent;inputs.rent_commission_percent.disabled=!rent;
+        if(!rent)inputs.rent_commission_percent.value="";
+      }
+      const keepDraft=()=>{
+        if(!available()||version!==epoch)return;
+        syncCommission();
+        draft={revision:x.revision,fields:Object.fromEntries(Object.entries(inputs).map(([key,field])=>[key,field.value]))};
+      };
+      form.addEventListener("input",keepDraft);
+      form.addEventListener("change",keepDraft);
+      syncCommission();
+      const save=create("button","Сохранить карточку");save.type="submit";form.append(save);
+      form.onsubmit=event=>{
+        event.preventDefault();
+        if(!available()||checking||busy||version!==epoch||current!==x||
+          publicationCommands.has(id)||catalogEditCommands.has(id))return;
+        keepDraft();
+        const raw=draft.fields;
+        const decimal=value=>value.trim().replace(",",".")||null;
+        const fields={
+          title:raw.title.trim(),address:raw.address.trim(),kind:raw.kind,operation:raw.operation,
+          price_rub:decimal(raw.price_rub),area_m2:decimal(raw.area_m2),
+          rooms:raw.rooms.trim()===""?null:raw.rooms.trim(),
+          description:raw.description===""?(x.description===""?"":null):raw.description,
+          rent_commission_percent:raw.rent_commission_percent.trim()===""?null:raw.rent_commission_percent.trim()
+        };
+        if(!fields.title||!text(fields.title,200)||!text(fields.address,300)||
+          !Object.hasOwn(kinds,fields.kind)||!Object.hasOwn(operations,fields.operation)||
+          !nullable(fields.price_rub,v=>digit(v,price))||!nullable(fields.area_m2,v=>digit(v,area)&&/[1-9]/.test(v))||
+          !nullable(fields.rooms,v=>digit(v,rooms))||!nullable(fields.description,v=>text(v,3000,true))||
+          !nullable(fields.rent_commission_percent,v=>digit(v,commission))||fields.operation==="sale"&&fields.rent_commission_percent!==null){
+          status.textContent="Проверьте поля: цена и площадь до двух знаков после запятой, комнаты 0–30, комиссия аренды 50–70%.";
+          return;
+        }
+        if(!confirm("Сохранить проверенную карточку? При изменении публичных полей объект будет скрыт с сайта. Публикация — отдельное действие.")||
+          !available()||checking||busy||version!==epoch||current!==x||catalogEditCommands.has(id))return;
+        // Only bounded integers use Number. Decimal strings reach PostgreSQL unchanged.
+        fields.rooms=fields.rooms===null?null:Number(fields.rooms);
+        fields.rent_commission_percent=fields.rent_commission_percent===null?null:Number(fields.rent_commission_percent);
+        const command=Object.freeze({body:Object.freeze({id:row.id,request_id:crypto.randomUUID(),
+          expected_revision:x.revision,fields:Object.freeze(fields)})});
+        catalogEditCommands.set(id,command);void transmit(command);
+      };
+      content.append(create("p",x.published_at===null?"Карточка скрыта с сайта.":"Карточка опубликована. Изменения скроют её с сайта."),
+        create("p","Не добавляйте имя, телефон или другие личные данные собственника. Публикация подтверждается отдельно."),form);
+      status.textContent=notice;
+    }
+    async function transmit(command){
+      if(!available()||checking||busy||catalogEditCommands.get(id)!==command)return;
+      busy=true;const epoch=version;
+      stateNotice("Проверяю подтверждение…");
+      try{
+        const r=await scoped("tenant_catalog_edit_property",id,command.body,abort.signal);
+        if(!r||r.agency_id!==id||r.id!==row.id||r.request_id!==command.body.request_id||!revision(r.revision)||
+          !stamp(r.published_at)||typeof r.changed!=="boolean"||
+          BigInt(r.revision)-BigInt(command.body.expected_revision)!==(r.changed?1n:0n)||r.changed&&r.published_at!==null)
+          throw Error("Invalid edit receipt");
+        if(catalogEditCommands.get(id)===command)catalogEditCommands.delete(id);
+        draft=null;
+        if(available())afterWrite=r.changed?"Изменения сохранены. Для размещения проверьте карточку в разделе «Публикация».":
+          "Подтверждение получено. Показано текущее состояние объекта.";
+      }catch(error){
+        if(!available())return;
+        if([401,403,404].includes(error.status)){
+          if(version===epoch)deny(error);
+          return;
+        }
+        if(error.status===409||error.status===400){
+          if(catalogEditCommands.get(id)===command)catalogEditCommands.delete(id);
+          if(error.status===409)draft=null;
+          writeNotice=error.status===409?"Карточка изменилась. Проверьте обновлённые поля перед сохранением.":"Проверьте данные карточки.";
+        }else if(version===epoch)renderPending(command);
+      }finally{
+        busy=false;
+        if(available()&&!checking){
+          if(afterWrite){const notice=afterWrite;afterWrite=null;await show("properties",notice);}
+          else if(writeNotice||version!==epoch)void refresh();
+        }
+      }
+    }
+    async function refresh(notice=""){
+      if(!available())return;
+      if(afterWrite&&!busy){const done=afterWrite;afterWrite=null;await show("properties",done);return;}
+      const epoch=++version;
+      stateNotice("Загружаю проверяемую версию…");
+      try{
+        const x=await scoped("tenant_catalog_publication_state",id,{id:row.id},abort.signal);
+        if(!available()||epoch!==version)return;
+        if(!x||x.agency_id!==id||x.id!==row.id||!revision(x.revision)||!stamp(x.published_at)||
+          !text(x.title,200)||!x.title.trim()||!nullable(x.address,v=>text(v,1500))||
+          !nullable(x.description,v=>text(v,3000,true))||!Object.hasOwn(kinds,x.kind)||!Object.hasOwn(operations,x.operation)||
+          !nullable(x.price_rub,v=>digit(v,price))||!nullable(x.area_m2,v=>digit(v,area))||
+          !nullable(x.rooms,v=>integer(v,0,30))||!nullable(x.rent_commission_percent,v=>integer(v,50,70))||
+          x.operation==="sale"&&x.rent_commission_percent!==null||typeof x.publishable!=="boolean")
+          throw Error("Invalid edit snapshot");
+        current=x;
+        const command=catalogEditCommands.get(id);
+        if(command){
+          if(command.body.id===row.id&&!busy)renderPending(command);
+          else stateNotice("Дождитесь подтверждения прежней команды.");
+          return;
+        }
+        if(busy){stateNotice("Дождитесь подтверждения прежней команды.");return;}
+        if(draft&&draft.revision!==x.revision){draft=null;notice="Карточка изменилась. Проверьте обновлённые поля перед сохранением.";}
+        renderForm(x,notice||writeNotice,epoch);writeNotice="";
+      }catch(error){
+        if(!available()||epoch!==version||deny(error))return;
+        stateNotice("Не удалось проверить версию объекта. Повторите проверку.");
+        content.append(button("Проверить заново",()=>void refresh()));
+      }
+    }
+    const handle={dispose,conceal,refresh};
+    catalogEditView=handle;
+    d.addEventListener("close",()=>{abort.abort();draft=null;current=null;afterWrite=null;if(catalogEditView===handle)catalogEditView=undefined;},{once:true});
+    void refresh();
+  }
   async function showProperties(id,view,notice=""){
     const uuid=value=>typeof value==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
     if(!tenantPhotos||!uuid(id)||preferred()?.role!=="owner")throw Error("Нет доступа к фотографиям.");
@@ -2743,6 +2969,7 @@ function initAgencyIntake(){
       if(row.address)card.append(create("p",row.address));
       card.append(create("p",row.published_at?"Опубликован на сайте":"Скрыт с сайта"),
         button("Фотографии",()=>openPropertyPhotoDialog(row,scope)));
+      if(tenantCatalogEdit)card.append(button("Редактировать карточку",()=>editCatalogProperty(id,row,scope)));
       if(tenantCatalogPublication)card.append(button("Публикация",()=>reviewCatalogPublication(id,row,scope)));
       $("rows").append(card);
     }
