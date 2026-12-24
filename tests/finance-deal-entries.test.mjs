@@ -339,3 +339,73 @@ test("owner profit form keeps exact rounding and retries the same immutable comm
   assert.equal(b.panel().querySelector("form"),null);
   assert.ok(!b.calls.some(x=>["tenant_finance_share_history","tenant_finance_share_partners","tenant_finance_allocate_profit"].includes(x.action)));
 });
+
+test("owner payout UI confirms exact decimal strings, retries unchanged and rejects a mismatched receipt; partner can only read own balance",async t=>{
+  const partner="30000000-0000-0000-0000-000000000033",entry="30000000-0000-0000-0000-000000000044",
+    wrong="30000000-0000-0000-0000-000000000055",accrued="9007199254740993",payout="12345";
+  const history={operation_id:entry,kind:"advance",amount_kopecks:payout,created_at:approved_at,reversed_at:null,reversal_operation_id:null};
+  const page=(rows=[])=>({agency_id:id,rows,has_more:false,next_cursor:null});
+  const run=async(role)=>{
+    const calls=[],confirmations=[];let posted=role==="partner",attempts=0;
+    const owner=role==="owner";
+    const attrs=owner?" data-tenant-tasks data-tenant-finance-month-close data-tenant-finance-plans data-tenant-finance-shares data-tenant-finance-payouts":
+      " data-tenant-partner-finance data-tenant-partner-finance-shares data-tenant-partner-finance-payouts";
+    const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-deal-read data-tenant-finance-read data-tenant-finance-write"+attrs+">"),{
+      url:"http://127.0.0.1:25460",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+        w.confirm=msg=>{confirmations.push(msg);return true;};
+        w.fetch=async(_,options)=>{
+          const b=JSON.parse(options.body);calls.push(b);
+          if(["tenant_login","tenant_partner_login","tenant_memberships","tenant_partner_memberships"].includes(b.action))
+            return Response.json({token:"fixture",user_id:owner?operation:partner,memberships:[{agency_id:id,role,agencies:{name:"Синтетическое агентство"}}]});
+          if(["tenant_finance_read","tenant_partner_finance_read"].includes(b.action))
+            return Response.json({...page(),from:b.from,to_exclusive:b.to_exclusive,pending_count:"0",income_kopecks:"0",
+              expense_kopecks:"0",net_kopecks:"0",transfer_kopecks:"0"});
+          if(["tenant_finance_month_archive","tenant_finance_plans","tenant_finance_share_history","tenant_partner_finance_own_share_history"].includes(b.action))return Response.json(page());
+          if(b.action==="tenant_finance_share_partners")return Response.json(page([{staff_id:partner,label:"Партнёр А"}]));
+          if(["tenant_finance_payout_history","tenant_partner_finance_own_payout_history"].includes(b.action)){
+            const staff=owner?b.staff_id:partner,has=staff===partner&&posted;
+            return Response.json({...page(has?[history]:[]),staff_id:staff,
+              balance:{accrued_kopecks:accrued,paid_kopecks:"0",advance_kopecks:has?payout:"0",
+                available_kopecks:(BigInt(accrued)-(has?BigInt(payout):0n)).toString()}});
+          }
+          if(b.action==="tenant_finance_post_payout"){
+            attempts++;posted=true;
+            return Response.json({agency_id:id,id:entry,request_id:attempts===1?wrong:b.request_id});
+          }
+          return Response.json([]);
+        };
+      }
+    });
+    t.after(()=>dom.window.close());const w=dom.window,d=w.document;
+    const button=caption=>[...d.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+    const wait=async fn=>{for(let n=0;n<200;n++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing payout UI state");};
+    d.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+    if(owner){await wait(()=>button("Финансы"));button("Финансы").click();}
+    const panel=()=>d.getElementById("tenant-finance-payouts");
+    await wait(()=>panel()?.textContent.includes("Баланс начислений"));
+    return {d,w,button,wait,panel,calls,confirmations};
+  };
+  const a=await run("owner");
+  await a.wait(()=>a.panel().querySelector('[aria-label="Получатель выплаты"]').options.length===2);
+  const choice=a.panel().querySelector('[aria-label="Получатель выплаты"]');
+  choice.value=partner;choice.dispatchEvent(new a.w.Event("change"));
+  await a.wait(()=>a.panel().querySelector('[aria-label="Сумма выплаты, ₽"]'));
+  const amount=a.panel().querySelector('[aria-label="Сумма выплаты, ₽"]');
+  const kind=a.panel().querySelector('[aria-label="Тип записи выплаты"]');
+  amount.value="123,45";kind.value="advance";
+  a.panel().querySelector("form").dispatchEvent(new a.w.Event("submit",{cancelable:true}));
+  await a.wait(()=>a.button("Повторить операцию")&&!a.button("Повторить операцию").disabled);
+  assert.doesNotMatch(a.d.getElementById("panel").textContent,/Запись выплаты сохранена/);
+  a.button("Повторить операцию").click();
+  await a.wait(()=>a.d.getElementById("panel").textContent.includes("Запись выплаты сохранена"));
+  const writes=a.calls.filter(b=>b.action==="tenant_finance_post_payout");
+  assert.equal(writes.length,2);assert.deepEqual(writes[0],writes[1]);
+  assert.equal(writes[0].staff_id,partner);assert.equal(writes[0].amount_kopecks,payout);assert.equal(writes[0].kind,"advance");
+  assert.equal(a.confirmations.length,1);assert.match(a.confirmations[0],/не банковский платёж/);
+  const b=await run("partner");
+  assert.ok(b.panel().textContent.includes("Учтено авансов: 123,45 ₽"));
+  assert.equal(b.panel().querySelector("select,form"),null);
+  assert.equal(b.button("Сторнировать запись о выплате"),undefined);
+  assert.ok(b.calls.filter(x=>x.action==="tenant_partner_finance_own_payout_history").every(x=>!Object.hasOwn(x,"staff_id")));
+  assert.ok(!b.calls.some(x=>["tenant_finance_payout_history","tenant_finance_post_payout","tenant_finance_reverse_payout"].includes(x.action)));
+});
