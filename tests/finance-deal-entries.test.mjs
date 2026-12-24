@@ -110,3 +110,44 @@ test("isolated finance shows exact large total and discards a delayed report aft
   assert.equal(doc.querySelector("#tenant-finance-results"),null);
   assert.equal(doc.getElementById("agency-chooser").value,id);
 });
+
+test("scoped accounting form retries exact cents and UUID, hides controls in read-only mode",async t=>{
+  for(const write of [false,true]){
+    const calls=[];let attempt=0;
+    const membership={agency_id:id,role:"owner",agencies:{name:"Агентство А"}};
+    const dom=new JSDOM(html.replace("<main>","<main data-tenant-intake data-tenant-deal-read data-tenant-finance-read"+(write?" data-tenant-finance-write":"")+">"),{
+      url:"http://127.0.0.1:25454",runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+        w.confirm=()=>true;
+        w.fetch=async(_target,options)=>{
+          const body=JSON.parse(options.body);calls.push(body);
+          if(body.action==="tenant_login")return Response.json({token:"fixture",user_id:operation,memberships:[membership]});
+          if(body.action==="tenant_memberships")return Response.json([membership]);
+          if(body.action==="tenant_finance_read")return Response.json({agency_id:id,from:body.from,to_exclusive:body.to_exclusive,
+            income_kopecks:"0",expense_kopecks:"0",net_kopecks:"0",transfer_kopecks:"0",pending_count:"0",rows:[],has_more:false,next_cursor:null});
+          if(body.action==="tenant_finance_submit"){
+            if(++attempt===1)throw Error("lost response");
+            return Response.json({agency_id:id,id:operation});
+          }
+          return Response.json([]);
+        };
+      }
+    });
+    t.after(()=>dom.window.close());
+    const w=dom.window,doc=w.document;
+    const button=caption=>[...doc.querySelectorAll("button")].find(b=>b.textContent===caption&&!b.hidden);
+    const wait=async fn=>{for(let i=0;i<160;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}assert.fail("Missing accounting form state");};
+    doc.getElementById("form").dispatchEvent(new w.Event("submit",{cancelable:true}));
+    await wait(()=>button("Финансы"));button("Финансы").click();
+    await wait(()=>doc.querySelector("#tenant-finance-results")?.textContent.includes("Итого"));
+    if(!write){assert.equal(button("Записать операцию"),undefined);continue;}
+    const amount=doc.querySelector('[aria-label="Сумма, ₽"]'),description=doc.querySelector('[aria-label="Описание операции"]');
+    assert.ok(amount&&description);amount.value="9999999999,99";description.value=" synthetic expense ";
+    const form=doc.querySelector("#tenant-finance-commands form");form.dispatchEvent(new w.Event("submit",{cancelable:true}));form.dispatchEvent(new w.Event("submit",{cancelable:true}));
+    await wait(()=>button("Повторить операцию")&&!button("Повторить операцию").disabled);
+    assert.equal(button("Записать операцию"),undefined);assert.equal(attempt,1);
+    button("Повторить операцию").click();await wait(()=>button("Записать операцию")&&attempt===2);
+    const sent=calls.filter(x=>x.action==="tenant_finance_submit");assert.deepEqual(sent[0],sent[1]);
+    assert.equal(sent[0].amount_kopecks,"999999999999");assert.equal(sent[0].description,"synthetic expense");
+    assert.match(sent[0].request_id,/^[a-f0-9-]{36}$/);
+  }
+});
