@@ -1945,6 +1945,8 @@ function initAgencyIntake(){
   const tenantFinancePlans=tenantFinanceMonthClose&&tenantTasks&&document.querySelector("main").hasAttribute("data-tenant-finance-plans");
   const tenantFinanceShares=tenantFinancePlans&&document.querySelector("main").hasAttribute("data-tenant-finance-shares");
   const tenantPartnerShares=partnerMode&&tenantFinanceWrite&&document.querySelector("main").hasAttribute("data-tenant-partner-finance-shares");
+  const tenantFinancePayouts=tenantFinanceShares&&document.querySelector("main").hasAttribute("data-tenant-finance-payouts");
+  const tenantPartnerPayouts=tenantPartnerShares&&document.querySelector("main").hasAttribute("data-tenant-partner-finance-payouts");
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   let propertyView,dealView,financeView;
@@ -2563,11 +2565,16 @@ function initAgencyIntake(){
     if(tenantFinancePlans)target.append(plans);
     const shares=create("section");shares.id="tenant-finance-shares";shares.hidden=true;
     if(tenantFinanceShares||tenantPartnerShares)target.append(shares);
+    const payouts=create("section");payouts.id="tenant-finance-payouts";payouts.hidden=true;
+    if(tenantFinancePayouts||tenantPartnerPayouts)target.append(payouts);
+    const pendingPayout=financeCommands.get(id);
+    let payoutStaff=pendingPayout?.action==="tenant_finance_post_payout"?pendingPayout.payload.staff_id:
+      pendingPayout?.action==="tenant_finance_reverse_payout"?pendingPayout.expected:staffUserId;
     target.append(output);
     $("message").textContent="";
     let serial=0,controller,dirty=false,current=null,back=[],viewState={},archiveCursor=null,archiveBack=[],planCursor=null,planBack=[],shareCursor=null,shareBack=[],archiveMonths=[];
     const live=()=>view===generation&&financeView===viewState&&section==="finance"&&id===agency&&token===session&&preferred()?.role===financeRole&&output.isConnected;
-    const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;archive.hidden=true;archive.replaceChildren();plans.hidden=true;plans.replaceChildren();shares.hidden=true;shares.replaceChildren();archiveMonths=[];};
+    const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;archive.hidden=true;archive.replaceChildren();plans.hidden=true;plans.replaceChildren();shares.hidden=true;shares.replaceChildren();payouts.hidden=true;payouts.replaceChildren();archiveMonths=[];};
     const conceal=()=>{invalidate();status.textContent="Проверяю доступ…";};
     const dispose=()=>{invalidate();};
     const canWrite=()=>tenantFinanceWrite&&live()&&!checking&&document.visibilityState!=="hidden"&&!commands.hidden;
@@ -2603,7 +2610,7 @@ function initAgencyIntake(){
     }
     async function transmit(cmd){
       if(!canWrite()||cmd.busy||financeCommands.get(id)!==cmd)return;
-      cmd.busy=true;renderCommands();for(const b of [...output.querySelectorAll("button[data-finance-command]"),...archive.querySelectorAll("button"),...plans.querySelectorAll("button"),...shares.querySelectorAll("button")])b.disabled=true;
+      cmd.busy=true;renderCommands();for(const b of [...output.querySelectorAll("button[data-finance-command]"),...archive.querySelectorAll("button"),...plans.querySelectorAll("button"),...shares.querySelectorAll("button"),...payouts.querySelectorAll("button")])b.disabled=true;
       let notice="";
       try{
         const result=await scoped(cmd.action,id,cmd.payload,AbortSignal.timeout(12000));
@@ -2620,10 +2627,13 @@ function initAgencyIntake(){
           if(cmd.action==="tenant_finance_plan_expense"&&(result.title!==cmd.payload.title||result.amount_kopecks!==cmd.payload.amount_kopecks||
               Date.parse(result.due_at)!==Date.parse(cmd.payload.due_at)||result.reminder_minutes!==cmd.payload.reminder_minutes||!validUUID(result.task_id))||
              cmd.action==="tenant_finance_pay_plan"&&(result.id!==cmd.payload.id||result.paid_operation_id===null||result.paid_amount_kopecks!==cmd.payload.amount_kopecks))throw Error("Invalid plan receipt");
+        }else if(["tenant_finance_post_payout","tenant_finance_reverse_payout"].includes(cmd.action)){
+          if(!result||result.agency_id!==id||!validUUID(result.id)||result.request_id!==cmd.payload.request_id||
+            result.id===cmd.payload.operation_id)throw Error("Invalid payout receipt");
         }else if(!result||result.agency_id!==id||!validUUID(result.id)||
           (cmd.action==="tenant_finance_decide"&&result.id!==cmd.payload.id))throw Error("Invalid receipt");
         if(token===session&&financeCommands.get(id)===cmd)financeCommands.delete(id);
-        notice=cmd.action==="tenant_finance_allocate_profit"?"Распределение сохранено. Выплаты не проводились.":cmd.action==="tenant_finance_plan_expense"?"План сохранён. Личная задача создана.":cmd.action==="tenant_finance_pay_plan"?"Фактический расход записан, задача завершена.":cmd.action==="tenant_finance_month_close"?(result.confirmed_at?"Месяц закрыт. Снимок сохранён.":"Месяц подготовлен. Проверьте журнал и подтвердите отдельно."):partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
+        notice=cmd.action==="tenant_finance_post_payout"?"Запись выплаты сохранена. Перевод не выполнялся.":cmd.action==="tenant_finance_reverse_payout"?"Сторно выплаты записано. Перевод не выполнялся.":cmd.action==="tenant_finance_allocate_profit"?"Распределение сохранено. Выплаты не проводились.":cmd.action==="tenant_finance_plan_expense"?"План сохранён. Личная задача создана.":cmd.action==="tenant_finance_pay_plan"?"Фактический расход записан, задача завершена.":cmd.action==="tenant_finance_month_close"?(result.confirmed_at?"Месяц закрыт. Снимок сохранён.":"Месяц подготовлен. Проверьте журнал и подтвердите отдельно."):partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
       }catch(error){
         if(token!==session||financeCommands.get(id)!==cmd)return;
         if([400,409,401,403,404].includes(error.status)){
@@ -2907,6 +2917,126 @@ function initAgencyIntake(){
         if(error.status===403)void verifyAccess();
       }
     }
+    async function loadPayouts(revision,signal){
+      if(!(tenantFinancePayouts||tenantPartnerPayouts)||!live()||revision!==serial)return;
+      const active=()=>live()&&revision===serial&&document.visibilityState!=="hidden";
+      if(!active()||!validUUID(staffUserId))return;
+      const person=create("select"),details=create("div"),options=new Map([[staffUserId,"Я · владелец"]]);
+      const more=button("Ещё получатели",()=>void loadRecipients()),notice=create("p");
+      notice.setAttribute("role","status");more.hidden=true;
+      person.append(new Option(options.get(staffUserId),staffUserId));
+      let after=null,workersBusy=false,payoutSerial=0,cursor=null,back=[];
+      const display=new Intl.DateTimeFormat("ru-RU",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Novosibirsk"});
+      const signed=x=>typeof x==="string"&&/^(?:0|-?[1-9]\d{0,29})$/.test(x);
+      const eventTime=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
+      const changePerson=()=>{payoutStaff=person.value;cursor=null;back=[];void page();};
+      person.onchange=changePerson;
+      async function loadRecipients(){
+        if(!active()||workersBusy)return;
+        more.disabled=true;workersBusy=true;
+        try{
+          const r=await scoped("tenant_finance_share_partners",id,{limit:25,after},signal);
+          if(!active())return;
+          if(!r||r.agency_id!==id||!Array.isArray(r.rows)||r.rows.length>25||typeof r.has_more!=="boolean"||
+            (r.has_more?(r.rows.length!==25||r.next_cursor!==r.rows.at(-1)?.staff_id):r.next_cursor!==null))
+            throw Error("Invalid payout recipients");
+          let last=after;
+          for(const row of r.rows){
+            if(!row||!validUUID(row.staff_id)||typeof row.label!=="string"||!row.label.trim()||row.label.length>120||
+              options.has(row.staff_id)||last!==null&&row.staff_id<=last)throw Error("Invalid payout recipient");
+            last=row.staff_id;
+          }
+          for(const row of r.rows){options.set(row.staff_id,row.label);person.append(new Option(row.label,row.staff_id));}
+          after=r.next_cursor;more.hidden=!r.has_more;notice.textContent="";
+          if(options.has(payoutStaff)&&person.value!==payoutStaff){person.value=payoutStaff;changePerson();}
+        }catch(error){
+          if(active()){notice.textContent="Не удалось загрузить получателей.";more.hidden=false;if(error.status===403)void verifyAccess();}
+        }finally{workersBusy=false;if(active())more.disabled=false;}
+      }
+      async function page(){
+        if(!active())return;
+        const index=++payoutSerial,staff=partnerMode?staffUserId:person.value;
+        const current=()=>active()&&index===payoutSerial;
+        details.replaceChildren(create("p","Загружаю записи выплат…"));
+        try{
+          const r=await scoped(partnerMode?"tenant_partner_finance_own_payout_history":"tenant_finance_payout_history",id,
+            {limit:20,...(partnerMode?{}:{staff_id:staff}),...(cursor?{before_at:cursor.created_at,before_id:cursor.operation_id}:{})},signal);
+          if(!current())return;
+          const b=r?.balance;
+          if(!r||r.agency_id!==id||r.staff_id!==staff||!Array.isArray(r.rows)||r.rows.length>20||
+            typeof r.has_more!=="boolean"||![b?.accrued_kopecks,b?.paid_kopecks,b?.advance_kopecks].every(shareCents)||
+            !signed(b?.available_kopecks)||BigInt(b.available_kopecks)!==BigInt(b.accrued_kopecks)-BigInt(b.paid_kopecks)-BigInt(b.advance_kopecks))
+            throw Error("Invalid payout history");
+          const ids=new Set();
+          for(const row of r.rows){
+            if(!row||!validUUID(row.operation_id)||ids.has(row.operation_id)||!["advance","payout"].includes(row.kind)||
+              !shareCents(row.amount_kopecks)||row.amount_kopecks==="0"||!eventTime(row.created_at)||
+              (row.reversed_at===null?row.reversal_operation_id!==null:
+                (!eventTime(row.reversed_at)||!validUUID(row.reversal_operation_id)||row.reversal_operation_id===row.operation_id)))
+              throw Error("Invalid payout entry");
+            ids.add(row.operation_id);
+          }
+          const tail=r.rows.at(-1);
+          if(r.has_more?(r.rows.length!==20||r.next_cursor?.created_at!==tail?.created_at||
+            r.next_cursor?.operation_id!==tail?.operation_id):r.next_cursor!==null)throw Error("Invalid payout cursor");
+          const totals=create("article");
+          totals.append(create("h4","Баланс начислений"));
+          for(const [caption,value] of [["Начислено",b.accrued_kopecks],["Учтено выплат",b.paid_kopecks],
+            ["Учтено авансов",b.advance_kopecks],["Доступно к учёту",b.available_kopecks]])totals.append(create("p",caption+": "+financeMoney(value)));
+          const records=create("div");
+          for(const row of r.rows){
+            const card=create("article"),caption=row.kind==="advance"?"Аванс":"Выплата";
+            card.append(create("h4",caption+(row.reversed_at?" · Сторнировано":"")),create("p",financeMoney(row.amount_kopecks)),
+              create("p",display.format(new Date(row.created_at))));
+            if(row.reversed_at)card.append(create("p","Сторно: "+display.format(new Date(row.reversed_at))));
+            else if(!partnerMode){
+              const reverse=button("Сторнировать запись о выплате",()=>{
+                if(!current()||!canWrite()||financeCommands.has(id))return;
+                const reason=prompt("Основание сторно (отдельная запись учёта)")?.trim();
+                if(!reason||reason.length>500)return;
+                beginCommand("tenant_finance_reverse_payout",{operation_id:row.operation_id,request_id:crypto.randomUUID(),reason},
+                  "Записать сторно: "+financeMoney(row.amount_kopecks)+" · "+options.get(staff),staff);
+              });
+              reverse.disabled=financeCommands.has(id);card.append(reverse);
+            }
+            records.append(card);
+          }
+          if(!r.rows.length)records.append(create("p","Записей пока нет."));
+          const prev=button("Предыдущая страница выплат",()=>{if(current()){cursor=back.pop()??null;void page();}});
+          const next=button("Более ранние выплаты",()=>{if(current()&&r.has_more){back.push(cursor);cursor=r.next_cursor;void page();}});
+          prev.disabled=!back.length;next.disabled=!r.has_more;
+          let form;
+          if(!partnerMode&&BigInt(b.available_kopecks)>0n){
+            form=create("form");form.className="agency-create";
+            const kind=create("select");kind.append(new Option("Выплата","payout"),new Option("Аванс","advance"));
+            const amount=create("input");amount.inputMode="decimal";amount.required=true;amount.maxLength=13;
+            const save=create("button","Записать выплату или аванс");save.type="submit";save.disabled=financeCommands.has(id);
+            form.append(label("Тип записи выплаты",kind),label("Сумма выплаты, ₽",amount),save);
+            form.onsubmit=e=>{
+              e.preventDefault();if(!current()||!canWrite()||financeCommands.has(id))return;
+              const cents=centsFromRub(amount.value);
+              if(!cents||BigInt(cents)>BigInt(b.available_kopecks)){commandNotice.textContent="Введите сумму в пределах доступного остатка.";return;}
+              beginCommand("tenant_finance_post_payout",{request_id:crypto.randomUUID(),staff_id:staff,kind:kind.value,amount_kopecks:cents},
+                "Записать "+(kind.value==="advance"?"аванс":"выплату")+" "+financeMoney(cents)+" · "+options.get(staff));
+            };
+          }
+          details.replaceChildren(totals,...(form?[form]:[]),records,prev,next);
+        }catch(error){
+          if(!current())return;
+          details.replaceChildren(create("p","Записи выплат недоступны. Обновите журнал."));
+          if(error.status===403)void verifyAccess();
+        }
+      }
+      if(!partnerMode&&payoutStaff!==staffUserId)person.selectedIndex=-1;
+      payouts.replaceChildren(create("h3",partnerMode?"Мои выплаты и авансы":"Учёт выплат и авансов"),
+        create("p",partnerMode?"Только ваши записи выбранного агентства.":"Регистрируются только записи учёта. Банковский перевод не выполняется."),
+        ...(partnerMode?[]:[label("Получатель выплаты",person),more,notice]),details);
+      payouts.hidden=false;
+      if(partnerMode){await page();return;}
+      if(person.value)await page();
+      await loadRecipients();
+      if(!person.value&&active()){person.value=staffUserId;await page();}
+    }
     const dateRange=()=>{
       const a=start.value,b=end.value;
       if(!/^\d{4}-\d{2}-\d{2}$/.test(a)||!/^\d{4}-\d{2}-\d{2}$/.test(b))throw Error("Выберите даты.");
@@ -2968,7 +3098,7 @@ function initAgencyIntake(){
         const next=button("Следующая страница",()=>{if(!live()||revision!==serial||!data.has_more)return;back.push(current);current=data.next_cursor;void loadPage();});
         next.disabled=!data.has_more;
         pager.append(previous,create("span","Страница "+(back.length+1)),next);
-        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();await loadArchive(revision,signal.signal);await loadPlans(revision,signal.signal);await loadShares(revision,signal.signal);
+        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();await loadArchive(revision,signal.signal);await loadPlans(revision,signal.signal);await loadShares(revision,signal.signal);await loadPayouts(revision,signal.signal);
       }catch(error){
         if(!live()||revision!==serial)return;
         output.replaceChildren();
