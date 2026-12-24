@@ -22,7 +22,7 @@
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
 function closeSession(message=""){
-  pendingDeals.clear();pendingPropertyDrafts.clear();
+  pendingDeals.clear();pendingPropertyDrafts.clear();staffChatCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
   token="";staffRole="";staffTelegramId=null;staffUserId=null;items=[];appScope="all";mode="apps";
@@ -65,7 +65,7 @@ if(r.status===401){
 }
 if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
-if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
+if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){const version=++requestVersion;try{const data=await api(action,action==="apps"?{scope}:undefined);if(version!==requestVersion||!token)return;items=data;mode=action;if(action==="apps")appScope=scope;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
   apps:{kind:"application",title:"Корзина заявок"},
   clients:{kind:"client",title:"Корзина клиентов"}
@@ -1241,6 +1241,7 @@ function addPropertyDraftControl(article,item){
 }
 // An uncertain write may outlive its dialog. Never persist financial data in browser storage.
 const pendingDeals=new Map();
+const staffChatCommands=new Map(); // Uncertain requests, in memory only for this sign-in.
 function addDealControl(article,item){
   const owner=staffRole==="owner";
   const assigned=staffTelegramId!=null&&String(staffTelegramId)===String(item.assigned_telegram_id);
@@ -1938,6 +1939,7 @@ function initAgencyIntake(){
   const tenantDocuments=!partnerMode&&document.querySelector("main").hasAttribute("data-tenant-documents");
   const tenantTasks=!partnerMode&&document.querySelector("main").hasAttribute("data-tenant-tasks");
   const tenantPhotos=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
+  const tenantStaffChat=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-chat");
   const tenantCatalogPublication=tenantPhotos&&document.querySelector("main").hasAttribute("data-tenant-catalog-publication");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
   const tenantDealWrite=!partnerMode&&tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
@@ -1952,7 +1954,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,dealView,financeView;
+  let propertyView,publicationView,dealView,financeView,staffChatView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2002,6 +2004,7 @@ function initAgencyIntake(){
     publicationView?.dispose();publicationView=undefined;
     dealView?.dispose();dealView=undefined;
     financeView?.dispose();financeView=undefined;
+    staffChatView?.dispose();staffChatView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2021,15 +2024,17 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();staffChatView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
       const previous=preferred();
       teams=latest;
+      for(const [key,cmd] of staffChatCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffChatCommands.delete(key);
       for(const id of publicationCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))publicationCommands.delete(id);
       if(!teams.length){leave("Доступ к агентству отключён. Войдите заново.");return;}
       if(!preferred()||preferred()?.role!==previous?.role){
+        for(const [key,cmd] of staffChatCommands)if(cmd.agency===agency)staffChatCommands.delete(key);
         clearView();
         agency=preferred()?.agency_id||teams[0].agency_id;
         updateChooser();await show(defaultSection,"Права доступа изменились. Проверьте выбранное агентство.");
@@ -2038,10 +2043,11 @@ function initAgencyIntake(){
         await dealView?.refresh();
         await financeView?.refresh();
         await publicationView?.refresh();
+        await staffChatView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2049,8 +2055,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();staffChatView?.conceal();}
   });
+  window.addEventListener("pagehide",()=>staffChatView?.conceal());
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2066,7 +2073,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      dealCommands.clear();financeCommands.clear();publicationCommands.clear();token=result.token;staffUserId=result.user_id;
+      dealCommands.clear();financeCommands.clear();publicationCommands.clear();staffChatCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -2129,6 +2136,107 @@ function initAgencyIntake(){
         status.textContent="";content.append(list);
       }
     }catch(error){if(d.open&&token)status.textContent=errorOf(error,"Не удалось загрузить историю.");}
+  }
+  const chatOpenFor=(team,record)=>tenantStaffChat&&!["Завершена","Отменена"].includes(record.status)&&
+    (team?.role==="owner"||team?.role==="realtor"&&record.assignee_user_id===staffUserId);
+  function openStaffChat(id,record,view){
+    if(view!==generation||section!=="applications"||id!==agency||!token||!chatOpenFor(preferred(),record)||staffChatView||checking)return;
+    const session=token,{d,content,status}=dialog("Переписка с клиентом");
+    const commandKey=JSON.stringify([staffUserId,id,record.id]);
+    const encoder=new TextEncoder();
+    const available=()=>d.open&&d.isConnected&&view===generation&&id===agency&&section==="applications"&&
+      session===token&&staffChatView===scope&&chatOpenFor(preferred(),record)&&document.visibilityState!=="hidden";
+    let serial=0,controller,busy=false,draft="";
+    const conceal=()=>{
+      ++serial;controller?.abort();controller=undefined;busy=false;
+      content.replaceChildren();if(d.open)status.textContent="Проверяю доступ к переписке…";
+    };
+    const dispose=()=>{
+      conceal();draft="";if(staffChatView===scope)staffChatView=undefined;
+      if(d.open)d.close();
+    };
+    const denied=error=>{
+      if(![401,403,404].includes(error.status))return false;
+      staffChatCommands.delete(commandKey);
+      if(available()){dispose();$("message").textContent="Переписка или активная связь с клиентом недоступна.";}
+      return true;
+    };
+    const validBody=(value,write)=>{
+      if(typeof value!=="string"||/[\u0000\uD800-\uDFFF]/u.test(value)||encoder.encode(value).length>8000)return false;
+      const n=[...(write?value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g,""):value)].length;
+      return n>=1&&n<=2000;
+    };
+    function render(rows,notice){
+      const list=create("ol");
+      let last=-Infinity;
+      for(const row of rows){
+        const at=typeof row?.created_at==="string"?Date.parse(row.created_at):NaN;
+        if(!row||!["client","agency"].includes(row.sender_kind)||!validBody(row.body,false)||!Number.isFinite(at)||at<last)
+          throw Error("Invalid history");
+        last=at;
+        const item=create("li");
+        item.append(create("strong",row.sender_kind==="client"?"Клиент":"Агентство"),
+          create("p",new Date(at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" (Новосибирск)"),
+          create("p",row.body));
+        list.append(item);
+      }
+      content.replaceChildren(rows.length?list:create("p","Сообщений пока нет."));
+      content.append(button("Обновить переписку",()=>void refresh()));
+      const attempt=staffChatCommands.get(commandKey);
+      if(attempt){
+        content.append(create("p","Исходный ответ не подтверждён. Можно повторить только этот текст."),
+          create("p",attempt.payload.message),button("Повторить отправку",()=>void transmit(attempt)));
+      }else{
+        const form=create("form"),input=create("textarea"),send=create("button","Отправить ответ");
+        form.className="agency-create";input.required=true;input.rows=4;input.maxLength=4000;input.value=draft;
+        input.oninput=()=>{if(available())draft=input.value;};send.type="submit";
+        form.append(label("Ответ клиенту",input),create("small","До 2000 символов. Ответ увидит клиент в своём кабинете."),send);
+        form.onsubmit=e=>{
+          e.preventDefault();if(!available()||checking||busy||staffChatCommands.has(commandKey))return;
+          if(!validBody(input.value,true)){status.textContent="Введите от 1 до 2000 символов.";return;}
+          if(!confirm("Отправить ответ в личный кабинет клиента?")||!available()||checking||busy||staffChatCommands.has(commandKey))return;
+          const command=Object.freeze({agency:id,role:preferred().role,payload:Object.freeze({id:record.id,request_id:crypto.randomUUID(),message:input.value})});
+          draft="";staffChatCommands.set(commandKey,command);void transmit(command);
+        };
+        content.append(form);
+      }
+      status.textContent=notice;
+    }
+    async function refresh(notice=""){
+      if(!available())return;
+      conceal();const current=serial;controller=new AbortController();
+      try{
+        const rows=await scoped("tenant_staff_chat",id,{id:record.id},controller.signal);
+        if(!available()||current!==serial)return;
+        if(!Array.isArray(rows)||rows.length>60)throw Error("Invalid history");
+        render(rows,notice);
+      }catch(error){
+        if(!available()||current!==serial||denied(error))return;
+        content.replaceChildren(button("Обновить переписку",()=>void refresh(notice)));
+        status.textContent=notice?notice+" Не удалось проверить текущую переписку.":"Не удалось загрузить переписку.";
+      }
+    }
+    async function transmit(command){
+      if(!available()||busy||checking||staffChatCommands.get(commandKey)!==command)return;
+      conceal();busy=true;
+      const current=serial;controller=new AbortController();status.textContent="Отправляю ответ…";
+      let notice="Ответ сохранён.";
+      try{
+        const confirmation=await scoped("tenant_staff_chat_send",id,command.payload,controller.signal);
+        if(confirmation!==true)throw Error("No matching confirmation");
+        if(staffChatCommands.get(commandKey)===command)staffChatCommands.delete(commandKey);
+      }catch(error){
+        if(!available()||current!==serial)return;
+        if(denied(error))return;
+        if(error.status===400||error.status===409){
+          staffChatCommands.delete(commandKey);
+          notice=error.status===409?"Команда уже использована. Проверьте переписку перед новым ответом.":"Ответ отклонён. Проверьте текст.";
+        }else notice="Отправка не подтверждена. При повторе текст и запрос останутся прежними.";
+      }
+      if(available()&&current===serial)await refresh(notice);
+    }
+    const scope={conceal,dispose,refresh};
+    staffChatView=scope;d.addEventListener("close",dispose,{once:true});void refresh();
   }
   function readDeal(id,record,view){
     if(!tenantDealRead||view!==generation||section!=="applications"||id!==agency||!token||!preferred()||dealView)return;
@@ -3274,6 +3382,7 @@ function initAgencyIntake(){
             card.append(button("Сменить статус",()=>void edit(id,row,"status",view)));
           card.append(button("История",()=>void history(id,row,view)));
           if(tenantDealRead)card.append(button("Сделка",()=>readDeal(id,row,view)));
+          if(chatOpenFor(team,row))card.append(button("Переписка с клиентом",()=>openStaffChat(id,row,view)));
           if(tenantDocuments&&team.role==="owner")card.append(button("Документы",()=>void documents(id,row,view)));
         }
         $("rows").append(card);
