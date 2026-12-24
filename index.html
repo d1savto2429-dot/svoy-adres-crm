@@ -17,6 +17,8 @@
 #dealDocumentForm select{display:block;width:100%;margin:5px 0}
 #dealDocumentForm+button{align-self:start;grid-column:1/-1;justify-self:start}
 [data-document-kind] button{max-width:100%;overflow-wrap:anywhere}
+.agency-portal-grant-code{user-select:none;overflow-wrap:anywhere;letter-spacing:.04em}
+@media print{.agency-portal-grant{display:none!important}}
 .agency-public-value{margin:0 0 .45rem;white-space:pre-wrap;overflow-wrap:anywhere}
 </style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
@@ -65,7 +67,7 @@ if(r.status===401){
 }
 if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
-if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
+if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property","tenant_portal_grant_issue","tenant_portal_grant_revoke"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
   const version=++requestVersion,session=token;
   try{
@@ -1990,6 +1992,7 @@ function initAgencyIntake(){
   const tenantStaffChat=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-chat");
   const tenantCatalogPublication=tenantPhotos&&document.querySelector("main").hasAttribute("data-tenant-catalog-publication");
   const tenantCatalogEdit=tenantCatalogPublication&&document.querySelector("main").hasAttribute("data-tenant-catalog-edit");
+  const tenantPortalGrant=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-portal-grant");
   const tenantOwnerDraft=tenantCatalogEdit&&document.querySelector("main").hasAttribute("data-tenant-owner-draft");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
   const tenantDealWrite=!partnerMode&&tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
@@ -2004,7 +2007,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2057,6 +2060,7 @@ function initAgencyIntake(){
     financeView?.dispose();financeView=undefined;
     staffChatView?.dispose();staffChatView=undefined;
     ownerDraftView?.dispose();ownerDraftView=undefined;
+    portalGrantView?.dispose();portalGrantView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2076,7 +2080,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2100,10 +2104,11 @@ function initAgencyIntake(){
         await catalogEditView?.refresh();
         await staffChatView?.refresh();
         await ownerDraftView?.refresh();
+        await portalGrantView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2111,9 +2116,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();});
+  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2192,6 +2197,125 @@ function initAgencyIntake(){
         status.textContent="";content.append(list);
       }
     }catch(error){if(d.open&&token)status.textContent=errorOf(error,"Не удалось загрузить историю.");}
+  }
+  function openPortalGrant(id,record,view){
+    if(!tenantPortalGrant||!token||view!==generation||id!==agency||section!=="clients"||
+      preferred()?.role!=="owner"||portalGrantView||checking)return;
+    const session=token,{d,content,status}=dialog("Доступ клиента к кабинету");
+    d.classList.add("agency-portal-grant");
+    d.setAttribute("aria-label","Доступ клиента к кабинету");
+    const uuid=x=>typeof x==="string"&&x.length===36&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+    const optional=x=>x===null||uuid(x);
+    let serial=0,controller,scope,ready=false,pending,codeTimer;
+    const current=()=>d.open&&d.isConnected&&portalGrantView===scope&&session===token&&section==="clients"&&
+      preferred()?.role==="owner"&&view===generation&&agency===id&&document.visibilityState==="visible";
+    const active=epoch=>epoch===serial&&current();
+    const matching=x=>x?.agency_id===id&&x?.client_id===record.id;
+    const conceal=()=>{
+      ++serial;clearTimeout(codeTimer);controller?.abort();controller=undefined;ready=false;
+      content.replaceChildren();if(d.open)status.textContent="Проверяю доступ к кабинету…";
+    };
+    const dispose=()=>{
+      conceal();pending=undefined;if(portalGrantView===scope)portalGrantView=undefined;
+      if(d.open)d.close();
+    };
+    const denied=error=>{
+      if(![401,403,404].includes(error.status))return false;
+      dispose();if(token)$("message").textContent="Управление доступом недоступно.";return true;
+    };
+    function renderPending(epoch){
+      content.replaceChildren(
+        create("p",pending.action==="issue"?"Результат не подтверждён. Повтор не выдаст уже показанный код.":"Отзыв не подтверждён. Повтор затронет только прежнюю запись."),
+        button(pending.action==="issue"?"Проверить выдачу тем же запросом":"Повторить отзыв",()=>void transmit(epoch)),
+        button("Отменить повтор и обновить",()=>{if(!active(epoch))return;pending=undefined;void refresh();}));
+    }
+    function renderState(state,epoch){
+      content.replaceChildren(create("p",record.full_name));
+      if(state.link_id!==null){
+        content.append(create("p","Доступ подключён."),button("Отозвать доступ",()=>{
+          if(!active(epoch)||!ready||!confirm("Отозвать доступ этого клиента к кабинету агентства?")||!active(epoch)||!ready)return;
+          pending={action:"revoke",fields:{link_id:state.link_id,invitation_id:null}};void transmit(epoch);
+        }));
+        return;
+      }
+      if(state.invitation_id!==null){
+        content.append(create("p","Выдан действующий код. Повторно показать его нельзя."),button("Отозвать код",()=>{
+          if(!active(epoch)||!ready||!confirm("Отозвать именно этот неиспользованный код?")||!active(epoch)||!ready)return;
+          pending={action:"revoke",fields:{link_id:null,invitation_id:state.invitation_id}};void transmit(epoch);
+        }));
+      }else content.append(create("p","Доступ не подключён."));
+      if(!state.site_available){content.append(create("p","Нет одной действующей витрины с подтверждённой учебной редакцией условий."));return;}
+      const form=create("form");form.setAttribute("autocomplete","off");
+      const email=create("input");email.type="email";email.autocomplete="off";email.required=true;email.maxLength=254;
+      email.spellcheck=false;email.setAttribute("autocapitalize","off");
+      const verified=create("input");verified.type="checkbox";verified.required=true;
+      const note=label("Я проверил личность клиента и адрес подтверждённого аккаунта вне CRM.",verified);
+      note.classList.add("private-task");
+      const submit=create("button",state.invitation_id===null?"Выдать одноразовый код":"Заменить действующий код");
+      form.append(label("Почта подтверждённого аккаунта",email),note,submit);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(!active(epoch)||!ready||pending||!verified.checked)return;
+        const address=email.value.trim();
+        if(address.length>254||!/^[^\s\x00-\x1f\x7f-\x9f@]+@[^\s\x00-\x1f\x7f-\x9f@]+$/u.test(address)){
+          status.textContent="Проверьте адрес подтверждённого аккаунта.";return;
+        }
+        if(state.invitation_id!==null&&!confirm("Аннулировать прежний код и выдать новый для этого клиента?"))return;
+        if(!active(epoch)||!ready||pending)return;
+        pending={action:"issue",fields:{account_email:address,verified:true,request_id:crypto.randomUUID(),replace_invitation_id:state.invitation_id}};
+        email.value="";verified.checked=false;void transmit(epoch);
+      };
+      content.append(form);
+    }
+    async function refresh(message=""){
+      if(!current())return;
+      conceal();const epoch=serial;
+      const probe=new AbortController();controller=probe;
+      try{
+        const state=await scoped("tenant_portal_grant_state",id,{client_id:record.id},AbortSignal.any([probe.signal,AbortSignal.timeout(8000)]));
+        if(!active(epoch))return;
+        if(!matching(state)||!optional(state.link_id)||!optional(state.invitation_id)||typeof state.site_available!=="boolean"||
+          state.link_id!==null&&state.invitation_id!==null)throw Error("Invalid portal state");
+        ready=true;status.textContent=message;
+        if(pending)renderPending(epoch);else renderState(state,epoch);
+      }catch(error){
+        if(!active(epoch)||denied(error))return;
+        status.textContent="Не удалось проверить доступ.";
+        content.replaceChildren(button("Обновить состояние",()=>void refresh()));
+      }finally{if(controller===probe)controller=undefined;}
+    }
+    async function transmit(epoch){
+      if(!ready||!active(epoch)||!pending)return;
+      const command=pending;
+      ready=false;content.replaceChildren();status.textContent=command.action==="issue"?"Проверяю выдачу…":"Проверяю отзыв…";
+      try{
+        const resp=await scoped("tenant_portal_grant_"+command.action,id,{client_id:record.id,...command.fields},AbortSignal.timeout(8000));
+        if(!active(epoch)||pending!==command)return;
+        if(!matching(resp))throw Error("Invalid portal receipt");
+        if(command.action==="revoke"){
+          if(resp.revoked!==true||resp.link_id!==command.fields.link_id||resp.invitation_id!==command.fields.invitation_id)throw Error("Invalid revoke receipt");
+          pending=undefined;await refresh(command.fields.link_id===null?"Код отозван.":"Доступ отозван.");return;
+        }
+        if(resp.request_id!==command.fields.request_id||!uuid(resp.invitation_id)||
+          (resp.code!==null&&(typeof resp.code!=="string"||resp.code.length!==64||!/^[a-f0-9]{64}$/.test(resp.code))))throw Error("Invalid issue receipt");
+        const expires=Date.parse(resp.expires_at);
+        if(!Number.isFinite(expires))throw Error("Invalid issue expiry");
+        pending=undefined;
+        if(resp.code===null||expires<=Date.now()){await refresh("Запрос подтверждён. Код нельзя показать повторно.");return;}
+        const secret=create("p",resp.code);secret.className="agency-portal-grant-code";
+        secret.setAttribute("aria-label","Одноразовый код");
+        status.textContent="Код показан один раз до закрытия окна или повторной проверки доступа.";
+        content.replaceChildren(create("p","Передайте код лично проверенному клиенту. CRM ничего не отправляет."),secret,
+          create("p","Действует до "+new Date(expires).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" НСК."));
+        codeTimer=setTimeout(()=>{if(active(epoch))void refresh("Срок показа кода истёк.");},Math.min(900000,Math.max(1,expires-Date.now())));
+      }catch(error){
+        if(!active(epoch)||pending!==command||denied(error))return;
+        if([400,409].includes(error.status)){pending=undefined;await refresh("Состояние изменилось или запрос отклонён. Проверьте данные.");return;}
+        ready=true;status.textContent="Не удалось подтвердить результат.";renderPending(epoch);
+      }
+    }
+    scope={conceal,dispose,refresh};portalGrantView=scope;
+    d.addEventListener("close",dispose,{once:true});void refresh();
   }
   const ownerDraftOpenFor=(team,record)=>tenantOwnerDraft&&team?.role==="owner"&&
     ["Продажа недвижимости","Сдать недвижимость"].includes(record.service)&&!["Завершена","Отменена"].includes(record.status);
@@ -3708,7 +3832,10 @@ function initAgencyIntake(){
       if(!primary.length)$("rows").append(create("p",kind==="clients"?"Клиентов пока нет.":"Заявок пока нет."));
       for(const row of primary){
         const card=create("article");
-        if(kind==="clients")card.append(create("h3",row.full_name),create("p",row.phone));
+        if(kind==="clients"){
+          card.append(create("h3",row.full_name),create("p",row.phone));
+          if(tenantPortalGrant&&team.role==="owner")card.append(button("Доступ к кабинету",()=>openPortalGrant(id,row,view)));
+        }
         else{
           card.append(create("h3",row.service),create("p",row.status),create("p",names.get(row.client_id)||"Клиент"),
             create("p",row.details));
