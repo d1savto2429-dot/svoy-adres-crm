@@ -343,6 +343,9 @@ test("owner profit form keeps exact rounding and retries the same immutable comm
 test("owner payout UI confirms exact decimal strings, retries unchanged and rejects a mismatched receipt; partner can only read own balance",async t=>{
   const partner="30000000-0000-0000-0000-000000000033",entry="30000000-0000-0000-0000-000000000044",
     wrong="30000000-0000-0000-0000-000000000055",accrued="9007199254740993",payout="12345";
+  const historic={operation_id:"30000000-0000-0000-0000-000000000066",kind:"advance",amount_kopecks:"77",
+    created_at:"2026-12-24T11:00:00Z",reversed_at:"2025-12-20T10:00:00Z",reversal_operation_id:"30000000-0000-0000-0000-000000000077"};
+
   const history={operation_id:entry,kind:"advance",amount_kopecks:payout,created_at:approved_at,reversed_at:null,reversal_operation_id:null};
   const page=(rows=[])=>({agency_id:id,rows,has_more:false,next_cursor:null});
   const run=async(role)=>{
@@ -364,7 +367,7 @@ test("owner payout UI confirms exact decimal strings, retries unchanged and reje
           if(b.action==="tenant_finance_share_partners")return Response.json(page([{staff_id:partner,label:"Партнёр А"}]));
           if(["tenant_finance_payout_history","tenant_partner_finance_own_payout_history"].includes(b.action)){
             const staff=owner?b.staff_id:partner,has=staff===partner&&posted;
-            return Response.json({...page(has?[history]:[]),staff_id:staff,
+            return Response.json({...page(staff===partner?[historic,...(has?[history]:[])]:[]),staff_id:staff,
               balance:{accrued_kopecks:accrued,paid_kopecks:"0",advance_kopecks:has?payout:"0",
                 available_kopecks:(BigInt(accrued)-(has?BigInt(payout):0n)).toString()}});
           }
@@ -404,6 +407,7 @@ test("owner payout UI confirms exact decimal strings, retries unchanged and reje
   assert.equal(a.confirmations.length,1);assert.match(a.confirmations[0],/не банковский платёж/);
   const b=await run("partner");
   assert.ok(b.panel().textContent.includes("Учтено авансов: 123,45 ₽"));
+  assert.ok(b.panel().textContent.includes("Аванс · Сторнировано0,77 ₽"));
   assert.equal(b.panel().querySelector("select,form"),null);
   assert.equal(b.button("Сторнировать запись о выплате"),undefined);
   assert.ok(b.calls.filter(x=>x.action==="tenant_partner_finance_own_payout_history").every(x=>!Object.hasOwn(x,"staff_id")));
