@@ -62,7 +62,7 @@ if(r.status===401){
 }
 if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
-if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
+if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){const version=++requestVersion;try{const data=await api(action,action==="apps"?{scope}:undefined);if(version!==requestVersion||!token)return;items=data;mode=action;if(action==="apps")appScope=scope;$("search").value="";$("filter").value="";render();}catch(e){$("message").textContent=e.message}}const intakeTrash={
   apps:{kind:"application",title:"Корзина заявок"},
   clients:{kind:"client",title:"Корзина клиентов"}
@@ -1929,11 +1929,14 @@ if(t.viewing_cancelled_at||t.property_viewing&&(!t.completed_at&&Date.parse(t.du
 }
 if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});await calendar()}catch(e){$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&token)await calendar()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}$("message").textContent=""}catch(e){$("message").textContent=e.message}}$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
 function initAgencyIntake(){
-  const tenantDocuments=document.querySelector("main").hasAttribute("data-tenant-documents");
-  const tenantTasks=document.querySelector("main").hasAttribute("data-tenant-tasks");
-  const tenantPhotos=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
+  const partnerMode=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-partner-finance");
+  const defaultSection=partnerMode?"finance":"applications";
+  const financeRole=partnerMode?"partner":"owner";
+  const tenantDocuments=!partnerMode&&document.querySelector("main").hasAttribute("data-tenant-documents");
+  const tenantTasks=!partnerMode&&document.querySelector("main").hasAttribute("data-tenant-tasks");
+  const tenantPhotos=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-photos");
   const tenantDealRead=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-deal-read");
-  const tenantDealWrite=tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
+  const tenantDealWrite=!partnerMode&&tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-deal-write");
   const tenantFinanceRead=tenantDealRead&&document.querySelector("main").hasAttribute("data-tenant-finance-read");
   const tenantFinanceWrite=tenantFinanceRead&&document.querySelector("main").hasAttribute("data-tenant-finance-write");
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
@@ -1951,7 +1954,7 @@ function initAgencyIntake(){
   };
   const errorOf=(error,fallback)=>error.status===403?"Нет доступа к этому действию.":
     error.status===409?"Заявку уже обновили или закрыли. Обновите список.":fallback;
-  let teams=[],agency="",section="applications",generation=0,checking=false,timer;
+  let teams=[],agency="",section=defaultSection,generation=0,checking=false,timer;
   const choose=create("select"),chooseLabel=label("Агентство",choose);
   choose.id="agency-chooser";
   const nav=$("panel").querySelector("nav"),summary=create("p");
@@ -1962,10 +1965,10 @@ function initAgencyIntake(){
   workspace.append(chooseLabel,summary);
   const tasksTab=tenantTasks?button("Задачи",()=>show("tasks")):null;
   const propertiesTab=tenantPhotos?button("Недвижимость",()=>show("properties")):null;
-  const financeTab=tenantFinanceRead?button("Финансы",()=>show("finance")):null;
+  const financeTab=tenantFinanceRead?button(partnerMode?"Мои операции":"Финансы",()=>show("finance")):null;
   if(financeTab){financeTab.id="tenant-finance";financeTab.hidden=true;}
   if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
-  nav.replaceChildren(signOut,appsTab,clientsTab,...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(financeTab?[financeTab]:[]),refresh);
+  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(financeTab?[financeTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -1973,14 +1976,14 @@ function initAgencyIntake(){
   $("login").before(banner);
   const preferred=()=>teams.find(row=>row.agency_id===agency);
   const eligible=list=>Array.isArray(list)?list.filter(row=>row&&
-    typeof row.agency_id==="string"&&typeof row.agencies?.name==="string"&&["owner","realtor"].includes(row.role))
+    typeof row.agency_id==="string"&&typeof row.agencies?.name==="string"&&(partnerMode?row.role==="partner":["owner","realtor"].includes(row.role)))
     .sort((a,b)=>a.agencies.name.localeCompare(b.agencies.name,"ru")):[];
   function updateChooser(){
     choose.replaceChildren(...teams.map(row=>new Option(row.agencies.name,row.agency_id)));
     choose.value=agency;
-    summary.textContent=preferred()?.role==="owner"?"Владелец":"Риелтор";
+    summary.textContent=partnerMode?"Партнёр":preferred()?.role==="owner"?"Владелец":"Риелтор";
     if(propertiesTab)propertiesTab.hidden=preferred()?.role!=="owner";
-    if(financeTab)financeTab.hidden=preferred()?.role!=="owner";
+    if(financeTab)financeTab.hidden=preferred()?.role!==financeRole;
   }
   function clearView(){
     generation++;
@@ -1992,7 +1995,7 @@ function initAgencyIntake(){
   }
   function leave(message=""){
     clearTimeout(timer);
-    teams=[];agency="";section="applications";choose.replaceChildren();checking=false;dealCommands.clear();financeCommands.clear();
+    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;dealCommands.clear();financeCommands.clear();
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
@@ -2008,7 +2011,7 @@ function initAgencyIntake(){
     const session=token;checking=true;
     dealView?.conceal();financeView?.conceal();
     try{
-      const latest=eligible(await api("tenant_memberships",undefined,AbortSignal.timeout(8000)));
+      const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
       const previous=preferred();
       teams=latest;
@@ -2016,7 +2019,7 @@ function initAgencyIntake(){
       if(!preferred()||preferred()?.role!==previous?.role){
         clearView();
         agency=preferred()?.agency_id||teams[0].agency_id;
-        updateChooser();await show("applications","Права доступа изменились. Проверьте выбранное агентство.");
+        updateChooser();await show(defaultSection,"Права доступа изменились. Проверьте выбранное агентство.");
       }else{
         updateChooser();
         await dealView?.refresh();
@@ -2036,7 +2039,7 @@ function initAgencyIntake(){
   });
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
-    agency=choose.value;updateChooser();void show("applications");
+    agency=choose.value;updateChooser();void show(defaultSection);
   };
   const scoped=(action,id,body={},signal)=>api(action,{agency_id:id,...body},signal);
   $("form").onsubmit=async event=>{
@@ -2045,14 +2048,14 @@ function initAgencyIntake(){
     if(submit.disabled)return;
     submit.disabled=true;
     try{
-      const result=await api("tenant_login",{email:$("email").value,password:$("password").value});
+      const result=await api(partnerMode?"tenant_partner_login":"tenant_login",{email:$("email").value,password:$("password").value});
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
       dealCommands.clear();financeCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
-      arm();await show("applications");
+      arm();await show(defaultSection);
     }catch(error){$("message").textContent=errorOf(error,error.message);}
     finally{submit.disabled=false;}
   };
@@ -2544,12 +2547,12 @@ function initAgencyIntake(){
       button("Эта неделя",()=>void preset("week")),button("Этот месяц",()=>void preset("month")),submit);
     const commands=create("section"),commandNotice=create("p");
     commandNotice.setAttribute("role","status");commands.id="tenant-finance-commands";commands.hidden=true;
-    target.append(create("p",(tenantFinanceWrite?"Учёт операций · банковские платежи здесь не проводятся. ":"Только просмотр · ")+"Суммы за выбранный период по Новосибирску. Переводы отдельно; ожидающие и отклонённые операции не входят в итог."),form,status);
+    target.append(create("p",partnerMode?"Только ваши записи в выбранном агентстве. Отправка на подтверждение владельцу, не банковский платёж.":(tenantFinanceWrite?"Учёт операций · банковские платежи здесь не проводятся. ":"Только просмотр · ")+"Суммы за выбранный период по Новосибирску. Переводы отдельно; ожидающие и отклонённые операции не входят в итог."),form,status);
     if(tenantFinanceWrite)target.append(commands,commandNotice);
     target.append(output);
     $("message").textContent="";
     let serial=0,controller,dirty=false,current=null,back=[],viewState={};
-    const live=()=>view===generation&&financeView===viewState&&section==="finance"&&id===agency&&token===session&&preferred()?.role==="owner"&&output.isConnected;
+    const live=()=>view===generation&&financeView===viewState&&section==="finance"&&id===agency&&token===session&&preferred()?.role===financeRole&&output.isConnected;
     const invalidate=()=>{serial++;controller?.abort();controller=undefined;output.replaceChildren();commands.hidden=true;commands.replaceChildren();commandNotice.hidden=true;};
     const conceal=()=>{invalidate();status.textContent="Проверяю доступ…";};
     const dispose=()=>{invalidate();};
@@ -2571,7 +2574,7 @@ function initAgencyIntake(){
       const kind=create("select");for(const [v,t] of [["income","Доход"],["expense","Расход"],["transfer","Перевод"]])kind.append(new Option(t,v));
       const amount=create("input");amount.inputMode="decimal";amount.required=true;amount.maxLength=13;
       const description=create("textarea");description.required=true;description.maxLength=500;
-      const save=create("button","Записать операцию");save.type="submit";
+      const save=create("button",partnerMode?"Отправить на подтверждение":"Записать операцию");save.type="submit";
       entry.append(label("Вид операции",kind),label("Сумма, ₽",amount),label("Описание операции",description),save);
       entry.onsubmit=e=>{
         e.preventDefault();if(!canWrite()||financeCommands.has(id))return;
@@ -2579,10 +2582,10 @@ function initAgencyIntake(){
         if(!match||!description.value.trim()){commandNotice.textContent="Укажите сумму в рублях и описание.";return;}
         const cents=(BigInt(match[0].split(/[,.]/)[0])*100n+BigInt((match[1]||"").padEnd(2,"0"))).toString();
         if(BigInt(cents)<1n||BigInt(cents)>999999999999n){commandNotice.textContent="Сумма вне допустимого диапазона.";return;}
-        beginCommand("tenant_finance_submit",{request_id:crypto.randomUUID(),kind:kind.value,amount_kopecks:cents,description:description.value.trim()},
+        beginCommand(partnerMode?"tenant_partner_finance_submit":"tenant_finance_submit",{request_id:crypto.randomUUID(),kind:kind.value,amount_kopecks:cents,description:description.value.trim()},
           kind.selectedOptions[0].textContent+" "+financeMoney(cents)+" — "+description.value.trim());
       };
-      commands.append(create("h3","Новая операция учёта"),entry);
+      commands.append(create("h3",partnerMode?"Новая заявка на учёт":"Новая операция учёта"),entry);
     }
     async function transmit(cmd){
       if(!canWrite()||cmd.busy||financeCommands.get(id)!==cmd)return;
@@ -2593,7 +2596,7 @@ function initAgencyIntake(){
         if(!result||result.agency_id!==id||!validUUID(result.id)||
           (cmd.action==="tenant_finance_decide"&&result.id!==cmd.payload.id))throw Error("Invalid receipt");
         if(token===session&&financeCommands.get(id)===cmd)financeCommands.delete(id);
-        notice="Операция учёта подтверждена.";
+        notice=partnerMode?"Запись принята на рассмотрение. Решение владельца появится в журнале.":"Операция учёта подтверждена.";
       }catch(error){
         if(token!==session||financeCommands.get(id)!==cmd)return;
         if([400,409,401,403,404].includes(error.status)){
@@ -2624,17 +2627,19 @@ function initAgencyIntake(){
       let range;
       try{
         range=dateRange();const signal=controller=new AbortController();
-        const data=await scoped("tenant_finance_read",id,{...range,limit:20,
+        const data=await scoped(partnerMode?"tenant_partner_finance_read":"tenant_finance_read",id,{...range,limit:20,
           ...(current?{before_at:current.at,before_id:current.id}:{})},signal.signal);
         if(!live()||revision!==serial||document.visibilityState==="hidden")return;
         if(!data||data.agency_id!==id||data.from!==range.from||data.to_exclusive!==range.to_exclusive||
           !Array.isArray(data.rows)||data.rows.length>20||typeof data.has_more!=="boolean"||
           (data.has_more&&(!data.next_cursor?.at||!data.next_cursor?.id))||
-          typeof data.pending_count!=="string"||!/^\d+$/.test(data.pending_count))throw Error("Invalid report");
+          (!partnerMode&&(typeof data.pending_count!=="string"||!/^\d+$/.test(data.pending_count))))throw Error("Invalid report");
         const totals=create("section");totals.setAttribute("aria-label","Итоги периода");
+        if(!partnerMode){
         for(const [caption,value] of [["Доходы",data.income_kopecks],["Расходы",data.expense_kopecks],
           ["Итого",data.net_kopecks],["Переводы",data.transfer_kopecks]])totals.append(create("p",caption+": "+financeMoney(value)));
         totals.append(create("p","Ожидают решения: "+data.pending_count));
+        }
         const list=create("div");list.setAttribute("aria-label","Операции");
         const kinds={income:"Доход",expense:"Расход",transfer:"Перевод"};
         const decisions={approved:"Подтверждено",rejected:"Отклонено"};
@@ -2647,7 +2652,7 @@ function initAgencyIntake(){
             create("p",row.description),create("p",new Date(row.event_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})));
           if(row.deal_id)card.append(create("small","Связано со сделкой"));
           if(row.decision!=="approved")card.append(create("small","Не входит в подтверждённые суммы"));
-          if(tenantFinanceWrite&&validUUID(row.id)&&!financeCommands.has(id)){
+          if(!partnerMode&&tenantFinanceWrite&&validUUID(row.id)&&!financeCommands.has(id)){
             const add=(caption,click)=>{const b=button(caption,click);b.dataset.financeCommand="1";card.append(b);};
             if(row.decision===null){
               add("Подтвердить",()=>beginCommand("tenant_finance_decide",{id:row.id,approve:true},"Подтвердить "+financeMoney(row.amount_kopecks)));
@@ -2669,7 +2674,7 @@ function initAgencyIntake(){
         const next=button("Следующая страница",()=>{if(!live()||revision!==serial||!data.has_more)return;back.push(current);current=data.next_cursor;void loadPage();});
         next.disabled=!data.has_more;
         pager.append(previous,create("span","Страница "+(back.length+1)),next);
-        output.replaceChildren(totals,list,pager);status.textContent="";renderCommands();
+        output.replaceChildren(...(partnerMode?[]:[totals]),list,pager);status.textContent="";renderCommands();
       }catch(error){
         if(!live()||revision!==serial)return;
         output.replaceChildren();
@@ -2690,12 +2695,12 @@ function initAgencyIntake(){
   }
 
   async function show(kind,notice=""){
-    if(!token||!preferred())return;
+    if(!token||!preferred()||(partnerMode&&kind!=="finance"))return;
     if(kind==="properties"&&(!propertiesTab||preferred().role!=="owner"))return;
-    if(kind==="finance"&&(!financeTab||preferred().role!=="owner"))return;
+    if(kind==="finance"&&(!financeTab||preferred().role!==financeRole))return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="finance"?"Финансы агентства":kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":"Заявки агентства";
+    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
