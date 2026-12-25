@@ -2096,6 +2096,8 @@ function initAgencyIntake(){
   const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
   const tenantStaffMatching=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-matching");
   const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
+  const tenantStaffAgencyAccessRegister=!partnerMode&&location.hostname==="127.0.0.1"&&
+    document.querySelector("main").hasAttribute("data-tenant-staff-agency-access-register");
   const tenantStaffClientQuarantineReview=!partnerMode&&location.hostname==="127.0.0.1"&&
     document.querySelector("main").hasAttribute("data-tenant-staff-client-quarantine-review");
   const tenantStaffClientQuarantineDecision=tenantStaffClientQuarantineReview&&
@@ -2117,7 +2119,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2143,9 +2145,11 @@ function initAgencyIntake(){
   const staffCalendarTab=tenantStaffCalendar?button("Показы",()=>show("staff-calendar")):null;
   const propertiesTab=tenantPhotos?button("Недвижимость",()=>show("properties")):null;
   const financeTab=tenantFinanceRead?button(partnerMode?"Мои операции":"Финансы",()=>show("finance")):null;
+  const staffAccessRegisterTab=tenantStaffAgencyAccessRegister?button("Доступ сотрудников",()=>show("staff-access-register")):null;
+  if(staffAccessRegisterTab){staffAccessRegisterTab.id="tenant-staff-agency-access-register";staffAccessRegisterTab.hidden=true;}
   if(financeTab){financeTab.id="tenant-finance";financeTab.hidden=true;}
   if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
-  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),refresh);
+  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -2161,6 +2165,7 @@ function initAgencyIntake(){
     summary.textContent=partnerMode?"Партнёр":preferred()?.role==="owner"?"Владелец":"Риелтор";
     if(propertiesTab)propertiesTab.hidden=preferred()?.role!=="owner";
     if(financeTab)financeTab.hidden=preferred()?.role!==financeRole;
+    if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=preferred()?.role!=="owner";
   }
   function clearView(){
     generation++;
@@ -2177,6 +2182,7 @@ function initAgencyIntake(){
     matchingView?.dispose();matchingView=undefined;
     quarantineReviewView?.dispose();quarantineReviewView=undefined;
     quarantineDecisionView?.dispose();quarantineDecisionView=undefined;
+    staffAccessRegisterView?.conceal();staffAccessRegisterView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2186,6 +2192,7 @@ function initAgencyIntake(){
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
+    if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=true;
     clearView();closeSession(message);
   }
   function arm(){
@@ -2196,6 +2203,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
+    staffAccessRegisterView?.conceal();
     dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
@@ -2227,10 +2235,11 @@ function initAgencyIntake(){
         await staffCalendarView?.refresh();
         await quarantineReviewView?.refresh();
         await quarantineDecisionView?.refresh();
+        await staffAccessRegisterView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2240,7 +2249,8 @@ function initAgencyIntake(){
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")staffAccessRegisterView?.conceal();});
+  window.addEventListener("pagehide",()=>{staffAccessRegisterView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -4515,26 +4525,66 @@ function initAgencyIntake(){
     await load(stack);
   }
 
+  function showStaffAccessRegister(id,view){
+    const session=token,container=create("section"),status=create("p"),items=create("ol");
+    container.setAttribute("aria-label","Реестр доступа сотрудников");
+    status.setAttribute("role","status");
+    container.append(create("p","Доступ в выбранное агентство. Номера действуют только в текущем списке. Здесь нельзя назначать роли."),status,items);
+    $("rows").append(container);$("message").textContent="";
+    let serial=0,controller;
+    const current=epoch=>epoch===serial&&staffAccessRegisterView===scope&&view===generation&&session===token&&
+      agency===id&&preferred()?.role==="owner"&&document.visibilityState==="visible";
+    function conceal(){serial++;controller?.abort();controller=undefined;items.replaceChildren();status.textContent="";}
+    async function refresh(){
+      conceal();
+      const epoch=serial;
+      if(!current(epoch))return;
+      controller=new AbortController();status.textContent="Загружаю список…";
+      try{
+        const result=await scoped("tenant_staff_agency_access_register",id,{},controller.signal);
+        if(!current(epoch))return;
+        if(!result||Object.keys(result).sort().join(",")!=="agency_id,rows,truncated"||result.agency_id!==id||
+          typeof result.truncated!=="boolean"||!Array.isArray(result.rows)||
+          !result.rows.length||result.rows.length>100||(result.truncated&&result.rows.length!==100)||
+          !result.rows.every((row,i)=>row&&Object.keys(row).sort().join(",")==="active,position,role,self"&&
+            row.position===i+1&&typeof row.active==="boolean"&&row.self===(i===0)&&
+            ["owner","realtor","partner"].includes(row.role)&&(i!==0||(row.role==="owner"&&row.active))))throw Error("Invalid access register");
+        const labels={owner:"Владелец",realtor:"Риелтор",partner:"Партнёр"};
+        for(const row of result.rows)items.append(create("li",
+          (row.self?"Вы":"Участник "+row.position)+" · "+labels[row.role]+" · "+(row.active?"Доступ включён":"Доступ отключён")));
+        status.textContent=result.truncated?"Показаны первые 100 участников.":"";
+      }catch(error){
+        if(!current(epoch))return;
+        if(error.status===403){staffAccessRegisterTab.hidden=true;void show(defaultSection,"Нет доступа к реестру сотрудников.");return;}
+        status.textContent="Не удалось проверить доступ сотрудников. Обновите список.";
+      }
+    }
+    const scope={conceal,refresh};staffAccessRegisterView=scope;
+    if(!checking)return refresh();
+  }
   async function show(kind,notice="",focusApp=null){
     if(!token||!preferred()||(partnerMode&&kind!=="finance"))return;
     if(kind==="properties"&&(!propertiesTab||preferred().role!=="owner"))return;
     if(kind==="finance"&&(!financeTab||preferred().role!==financeRole))return;
     if(kind==="staff-calendar"&&!staffCalendarTab)return;
+    if(kind==="staff-access-register"&&(!staffAccessRegisterTab||preferred().role!=="owner"))return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":"Заявки агентства";
+    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
     if(staffCalendarTab)staffCalendarTab.setAttribute("aria-current",kind==="staff-calendar"?"page":"false");
     if(propertiesTab)propertiesTab.setAttribute("aria-current",kind==="properties"?"page":"false");
     if(financeTab)financeTab.setAttribute("aria-current",kind==="finance"?"page":"false");
+    if(staffAccessRegisterTab)staffAccessRegisterTab.setAttribute("aria-current",kind==="staff-access-register"?"page":"false");
     $("message").textContent="Загружаю...";
     try{
       if(kind==="tasks"){await showTasks(id,view,notice);return;}
       if(kind==="staff-calendar"){await showStaffCalendar(id,view,team.role);return;}
       if(kind==="properties"){await showProperties(id,view,notice);return;}
       if(kind==="finance"){await showFinance(id,view);return;}
+      if(kind==="staff-access-register"){await showStaffAccessRegister(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
         scoped(kind==="clients"?"tenant_clients":"tenant_applications",id),
         kind==="applications"?scoped("tenant_clients",id):[],
