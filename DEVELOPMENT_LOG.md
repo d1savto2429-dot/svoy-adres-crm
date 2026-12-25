@@ -210,3 +210,9 @@
 
 - GPT-6.2 Sol High: кнопки действий и настройки приоритета/статуса разнесены по доступным группам, корректное мобильное обтекание, без изменения прав или бизнес-логики. Проверены реальные приоритет/статус, история и scoped ограничения на 1440/390 px. 27 native PASS и 2/2 unit.
 - CRM [09e18a3](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/09e18a32198e4fa858dae0298ed86c5750974838) HTML blob `e90f487c4ecc5134ea0a5462c96c688470ca971f`, [парный backend](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/fc3b33b2a14730b44cc64635b813e304c5350cb1), **107 native PASS, exit 0**, backend 275 PASS/2 optional skip, CRM **88/88**, Python 47/47. Отдельный v2 из предыдущей точной пары 10h провёл 31 группу native без пропусков. Рабочая Pages не переключалась.
+
+
+### 25.12.2026 · Реестр ролей и доступа агентства
+
+- GPT-6.2 Sol High: защищённая read-only панель владельца с текущими ролями и активностью до 100 собственных участников (позиция снимка, «Вы»/«Участник N»), без имён, контактов и идентификаторов. Никаких кнопок смены роли, приглашения или назначения. Проверены отзыв/истечение сессии, чужой участник, действующий не-владелец и устаревший ответ. Права существующих назначений не расширены.
+- CRM [c0ffdb4](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/c0ffdb42af0fdeeb293a15e0b7e042b6d48ef172) HTML blob `d2b8e80f905ce6a9b1ec7e1919d3cc623e67b604`, [парный backend](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/ef03930266bd8fc6c747817ebd1001738427ce99), **109 native PASS, exit 0**, backend 280 PASS/2 optional skip, CRM **91/91**, Python 47/47. Независимо 40 native PASS; v2 23 эксплуатационные проверки. Рабочая Pages не переключалась.
