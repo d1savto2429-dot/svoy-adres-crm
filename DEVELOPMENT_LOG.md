@@ -204,3 +204,9 @@
 
 - GPT-6.2 Sol High: исправлено растяжение кнопок очереди и корзины; теперь отдельная полноширинная панель, на узком экране кнопки переносятся. Реальный поиск, очередь, фильтр, права корзины и ввод scoped заявки сохранены. 25 native PASS, 2/2 unit, реальные desktop/mobile PNG отправлены владельцу.
 - CRM [33202e9](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/33202e917571f42fb31b7ee9b78472daeba71b17) HTML blob `078b914481fe645d998d09e55a32301f055737d9`, [парный backend](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/1e27f25d34385af4a2673e939d638e717bf91556), **104 native PASS, exit 0**, backend 275 PASS/2 optional skip, CRM **86/86**, Python 47/47. Следом компактные группы действий внутри карточки заявки, без изменения бизнес-логики. Рабочая Pages не переключалась.
+
+
+### 25.12.2026 · Карточка заявки и отдельный кандидат v2
+
+- GPT-6.2 Sol High: кнопки действий и настройки приоритета/статуса разнесены по доступным группам, корректное мобильное обтекание, без изменения прав или бизнес-логики. Проверены реальные приоритет/статус, история и scoped ограничения на 1440/390 px. 27 native PASS и 2/2 unit.
+- CRM [09e18a3](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/09e18a32198e4fa858dae0298ed86c5750974838) HTML blob `e90f487c4ecc5134ea0a5462c96c688470ca971f`, [парный backend](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/fc3b33b2a14730b44cc64635b813e304c5350cb1), **107 native PASS, exit 0**, backend 275 PASS/2 optional skip, CRM **88/88**, Python 47/47. Отдельный v2 из предыдущей точной пары 10h провёл 31 группу native без пропусков. Рабочая Pages не переключалась.
