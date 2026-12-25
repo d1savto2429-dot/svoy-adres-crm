@@ -1998,6 +1998,8 @@ function initAgencyIntake(){
   const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
   const tenantStaffMatching=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-matching");
   const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
+  const tenantStaffClientQuarantineReview=!partnerMode&&location.hostname==="127.0.0.1"&&
+    document.querySelector("main").hasAttribute("data-tenant-staff-client-quarantine-review");
   const collectionCommands=new Map();
   const tenantStaffCalendar=tenantStaffViewings&&document.querySelector("main").hasAttribute("data-tenant-staff-calendar");
   const tenantPortalGrant=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-portal-grant");
@@ -2015,7 +2017,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2073,6 +2075,7 @@ function initAgencyIntake(){
     viewingView?.dispose();viewingView=undefined;
     staffCalendarView?.dispose();staffCalendarView=undefined;
     matchingView?.dispose();matchingView=undefined;
+    quarantineReviewView?.dispose();quarantineReviewView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2092,7 +2095,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2121,10 +2124,11 @@ function initAgencyIntake(){
         await portalGrantView?.refresh();
         await viewingView?.refresh();
         await staffCalendarView?.refresh();
+        await quarantineReviewView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2132,9 +2136,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();});
+  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2441,6 +2445,65 @@ function initAgencyIntake(){
       }else await refresh(notice);
     }
     scope={conceal,dispose,refresh};ownerDraftView=scope;d.addEventListener("close",dispose,{once:true});void refresh();
+  }
+  const quarantineReviewOpenFor=(team,record)=>tenantStaffClientQuarantineReview&&
+    ["Новая","В работе","Ожидаем документы","Назначена встреча"].includes(record.status)&&
+    (team?.role==="owner"||team?.role==="realtor"&&record.assignee_user_id===staffUserId);
+  function openClientQuarantineReview(id,record,view){
+    if(view!==generation||section!=="applications"||id!==agency||!token||
+      !quarantineReviewOpenFor(preferred(),record)||quarantineReviewView||checking)return;
+    const session=token,role=preferred().role,{d,content,status}=dialog("Учебные файлы клиента в карантине");
+    const rows=create("div");
+    rows.setAttribute("aria-live","polite");
+    const reload=button("Проверить актуальный статус",()=>{if(!checking)void refresh();});
+    content.append(create("p","Только статус проверки. Даже если сигнатуры не обнаружены, файл остаётся в карантине и недоступен для открытия или скачивания."),reload,rows);
+    const captions={pending:"Ожидает проверки",clean:"Сигнатуры не обнаружены · файл в карантине",
+      rejected:"Обнаружена тестовая сигнатура · файл в карантине",error:"Проверку завершить не удалось · файл в карантине"};
+    const at=x=>typeof x==="string"&&x.length<=40&&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(x)&&Number.isFinite(Date.parse(x));
+    const labelTime=x=>new Date(x).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" (Новосибирск)";
+    let scope,controller,expiry,serial=0;
+    const live=()=>d.open&&d.isConnected&&quarantineReviewView===scope&&session===token&&view===generation&&
+      section==="applications"&&id===agency&&preferred()?.role===role&&document.visibilityState!=="hidden";
+    const conceal=()=>{++serial;controller?.abort();controller=undefined;clearTimeout(expiry);expiry=undefined;
+      rows.replaceChildren();status.textContent="";reload.disabled=false;};
+    const dispose=()=>{conceal();if(quarantineReviewView===scope)quarantineReviewView=undefined;if(d.open)d.close();};
+    function valid(data){
+      return data&&Object.keys(data).sort().join(",")==="agency_id,application_id,role,rows"&&
+        data.agency_id===id&&data.application_id===record.id&&data.role===role&&
+        Array.isArray(data.rows)&&data.rows.length<=32&&data.rows.every(row=>row&&
+          Object.keys(row).sort().join(",")==="expires_at,received_at,scan_state"&&at(row.received_at)&&at(row.expires_at)&&
+          Date.parse(row.received_at)<Date.parse(row.expires_at)&&typeof row.scan_state==="string"&&Object.hasOwn(captions,row.scan_state));
+    }
+    function render(data){
+      const current=data.rows.filter(row=>Date.parse(row.expires_at)>Date.now());
+      if(!current.length){rows.append(create("p","Нет актуальных учебных файлов в карантине."));return;}
+      const list=create("ul");
+      for(const row of current)list.append(create("li",labelTime(row.received_at)+" · "+captions[row.scan_state]));
+      rows.append(list);
+      const next=Math.min(...current.map(row=>Date.parse(row.expires_at)));
+      expiry=setTimeout(()=>{if(live())void refresh();else conceal();},Math.max(1,next-Date.now()));
+    }
+    async function refresh(){
+      if(!live())return;
+      conceal();const turn=serial,own=new AbortController();controller=own;
+      reload.disabled=true;status.textContent="Проверяю текущий доступ…";
+      try{
+        const data=await scoped("tenant_staff_client_quarantine_review",id,{id:record.id},own.signal);
+        if(!live()||serial!==turn)return;
+        if(!valid(data))throw Error("Invalid quarantine review response");
+        status.textContent="";render(data);
+      }catch(error){
+        if(!live()||serial!==turn)return;
+        if([401,403,404].includes(error.status)){dispose();$("message").textContent="Карантин недоступен для этой заявки.";return;}
+        status.textContent="Не удалось проверить актуальный статус карантина.";
+      }finally{if(live()&&serial===turn){controller=undefined;reload.disabled=false;}}
+    }
+    scope={conceal,dispose,refresh};quarantineReviewView=scope;
+    d.lastElementChild.onclick=dispose;
+    d.addEventListener("cancel",event=>{event.preventDefault();dispose();});
+    d.addEventListener("close",dispose,{once:true});
+    void refresh();
   }
   const matchingOpenFor=(team,record)=>tenantStaffMatching&&
     ["Новая","В работе","Ожидаем документы","Назначена встреча"].includes(record.status)&&
@@ -4308,6 +4371,7 @@ function initAgencyIntake(){
           if(tenantDealRead)card.append(button("Сделка",()=>readDeal(id,row,view)));
           if(ownerDraftOpenFor(team,row))card.append(button("Карточка объекта",()=>openOwnerDraft(id,row,view)));
           if(matchingOpenFor(team,row))card.append(button("Подобрать объекты",()=>openStaffMatching(id,row,view)));
+          if(quarantineReviewOpenFor(team,row))card.append(button("Карантин клиента",()=>openClientQuarantineReview(id,row,view)));
           if(viewingOpenFor(team,row))card.append(button("Управление показом",()=>openStaffShowing(id,row,view)));
           if(chatOpenFor(team,row))card.append(button("Переписка с клиентом",()=>openStaffChat(id,row,view)));
           if(tenantDocuments&&team.role==="owner")card.append(button("Документы",()=>void documents(id,row,view)));
