@@ -2000,6 +2000,8 @@ function initAgencyIntake(){
   const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
   const tenantStaffClientQuarantineReview=!partnerMode&&location.hostname==="127.0.0.1"&&
     document.querySelector("main").hasAttribute("data-tenant-staff-client-quarantine-review");
+  const tenantStaffClientQuarantineDecision=tenantStaffClientQuarantineReview&&
+    document.querySelector("main").hasAttribute("data-tenant-staff-client-quarantine-decision");
   const collectionCommands=new Map();
   const tenantStaffCalendar=tenantStaffViewings&&document.querySelector("main").hasAttribute("data-tenant-staff-calendar");
   const tenantPortalGrant=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-portal-grant");
@@ -2017,7 +2019,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2076,6 +2078,7 @@ function initAgencyIntake(){
     staffCalendarView?.dispose();staffCalendarView=undefined;
     matchingView?.dispose();matchingView=undefined;
     quarantineReviewView?.dispose();quarantineReviewView=undefined;
+    quarantineDecisionView?.dispose();quarantineDecisionView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2095,7 +2098,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();
+    dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
       if(session!==token)return;
@@ -2125,10 +2128,11 @@ function initAgencyIntake(){
         await viewingView?.refresh();
         await staffCalendarView?.refresh();
         await quarantineReviewView?.refresh();
+        await quarantineDecisionView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2136,9 +2140,9 @@ function initAgencyIntake(){
   }
   window.addEventListener("focus",()=>void verifyAccess());
   document.addEventListener("visibilitychange",()=>{
-    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();}
+    if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();}
   });
-  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();});
+  window.addEventListener("pagehide",()=>{catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2500,6 +2504,98 @@ function initAgencyIntake(){
       }finally{if(live()&&serial===turn){controller=undefined;reload.disabled=false;}}
     }
     scope={conceal,dispose,refresh};quarantineReviewView=scope;
+    d.lastElementChild.onclick=dispose;
+    d.addEventListener("cancel",event=>{event.preventDefault();dispose();});
+    d.addEventListener("close",dispose,{once:true});
+    void refresh();
+  }
+  const quarantineDecisionOpenFor=(team,record)=>tenantStaffClientQuarantineDecision&&team?.role==="owner"&&quarantineReviewOpenFor(team,record);
+  function openClientQuarantineDecision(id,record,view){
+    if(view!==generation||section!=="applications"||id!==agency||!token||
+      !quarantineDecisionOpenFor(preferred(),record)||quarantineDecisionView||checking)return;
+    const session=token,{d,content,status}=dialog("Решение владельца по карантину");
+    const rows=create("div"),form=create("div"),reload=button("Проверить заново",()=>{if(!checking)void refresh();});
+    content.append(create("p","Только учебные файлы. Сигнатуры не обнаружены — это не доказательство безопасности. Решение не открывает, не отправляет и не переносит файл."),reload,rows,form);
+    rows.setAttribute("aria-live","polite");
+    let scope,controller,expiry,serial=0,selection,pending;
+    const live=()=>d.open&&d.isConnected&&quarantineDecisionView===scope&&session===token&&view===generation&&
+      section==="applications"&&id===agency&&preferred()?.role==="owner"&&document.visibilityState!=="hidden";
+    const conceal=(keep=false)=>{++serial;controller?.abort();controller=undefined;clearTimeout(expiry);expiry=undefined;
+      selection=undefined;if(!keep)pending=undefined;rows.replaceChildren();form.replaceChildren();status.textContent="";reload.disabled=false;};
+    const dispose=()=>{conceal();if(quarantineDecisionView===scope)quarantineDecisionView=undefined;if(d.open)d.close();};
+    const at=x=>typeof x==="string"&&x.length<=40&&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(x)&&Number.isFinite(Date.parse(x));
+    const key=x=>typeof x==="string"&&x.length===36&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+    const time=x=>new Date(x).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" (Новосибирск)";
+    const valid=data=>data&&Object.keys(data).sort().join(",")==="agency_id,application_id,rows"&&
+      data.agency_id===id&&data.application_id===record.id&&Array.isArray(data.rows)&&data.rows.length<=32&&
+      data.rows.every(r=>r&&Object.keys(r).sort().join(",")==="accepted,expires_at,received_at,selector,selector_expires_at"&&
+        at(r.received_at)&&at(r.expires_at)&&Date.parse(r.received_at)<Date.parse(r.expires_at)&&typeof r.accepted==="boolean"&&
+        (r.selector===null&&r.selector_expires_at===null||
+        !r.accepted&&key(r.selector)&&at(r.selector_expires_at)&&Date.parse(r.selector_expires_at)<=Date.parse(r.expires_at)));
+    function render(data){
+      const now=Date.now(),current=data.rows.filter(row=>Date.parse(row.expires_at)>now),deadlines=[];
+      if(!current.length){rows.append(create("p","Нет текущих учебных файлов с завершённой проверкой."));return;}
+      const list=create("ul");
+      for(const row of current){
+        const li=create("li",time(row.received_at)+" · ");
+        if(row.accepted)li.append(create("span","Решение записано · файл остаётся закрытым"));
+        else if(row.selector&&Date.parse(row.selector_expires_at)>now){
+          deadlines.push(Date.parse(row.selector_expires_at));
+          li.append(button("Выбрать для решения",()=>{if(live()&&!checking&&!controller)select(row);}));
+        }else li.append(create("span","Выбор временно недоступен. Проверьте заново."));
+        deadlines.push(Date.parse(row.expires_at));list.append(li);
+      }
+      rows.append(list);
+      expiry=setTimeout(()=>{if(live())void refresh();else conceal();},Math.max(1,Math.min(...deadlines)-Date.now()));
+    }
+    function select(row){
+      if(Date.parse(row.selector_expires_at)<=Date.now())return void refresh();
+      selection=row;pending=undefined;form.replaceChildren();status.textContent="";
+      const check=create("input");check.type="checkbox";
+      const go=button("Записать решение",()=>void accept(row,check,go));
+      go.disabled=true;check.onchange=()=>{go.disabled=!check.checked;};
+      form.append(create("p","Получен: "+time(row.received_at)),
+        label("Подтверждаю запись решения без открытия или переноса файла",check),go);
+    }
+    async function refresh(notice=""){
+      if(!live())return;
+      conceal();const turn=serial,own=new AbortController();controller=own;
+      reload.disabled=true;status.textContent="Проверяю текущий доступ…";
+      try{
+        const data=await scoped("tenant_staff_client_quarantine_decision_state",id,{id:record.id},own.signal);
+        if(!live()||serial!==turn)return;
+        if(!valid(data))throw Error("Invalid quarantine decision state");
+        status.textContent=notice;render(data);
+      }catch(error){
+        if(!live()||serial!==turn)return;
+        if([401,403,404].includes(error.status)){dispose();$("message").textContent="Решение недоступно для этой заявки.";return;}
+        status.textContent="Не удалось проверить актуальный список.";
+      }finally{if(live()&&serial===turn){controller=undefined;reload.disabled=false;}}
+    }
+    async function accept(row,check,go){
+      if(!live()||checking||controller||selection!==row||!check.checked)return;
+      if(Date.parse(row.selector_expires_at)<=Date.now())return void refresh("Срок подтверждения истёк. Выберите строку заново.");
+      const command=pending??=Object.freeze({id:record.id,selector:row.selector,request_id:crypto.randomUUID(),confirm:true});
+      const turn=serial,own=new AbortController();controller=own;
+      go.disabled=true;check.disabled=true;reload.disabled=true;status.textContent="Записываю решение…";
+      let refreshNotice;
+      try{
+        const result=await scoped("tenant_staff_client_quarantine_decision_accept",id,command,own.signal);
+        if(!live()||serial!==turn)return;
+        if(!result||Object.keys(result).sort().join(",")!=="accepted,agency_id,application_id,request_id"||
+          result.agency_id!==id||result.application_id!==record.id||result.request_id!==command.request_id||result.accepted!==true)
+          throw Error("Invalid quarantine decision receipt");
+        refreshNotice="Решение записано. Файл остаётся в карантине.";
+      }catch(error){
+        if(!live()||serial!==turn)return;
+        if([401,403,404].includes(error.status)){dispose();$("message").textContent="Доступ к решению изменился.";return;}
+        if(error.status===409)refreshNotice="Подтверждение устарело или решение уже записано. Проверьте список.";
+        else status.textContent="Подтверждение не получено. Повторите ту же отправку или проверьте список.";
+      }finally{if(live()&&serial===turn){controller=undefined;reload.disabled=false;go.disabled=false;check.disabled=false;}}
+      if(refreshNotice&&live()&&serial===turn)await refresh(refreshNotice);
+    }
+    scope={conceal,dispose,refresh};quarantineDecisionView=scope;
     d.lastElementChild.onclick=dispose;
     d.addEventListener("cancel",event=>{event.preventDefault();dispose();});
     d.addEventListener("close",dispose,{once:true});
@@ -4372,6 +4468,7 @@ function initAgencyIntake(){
           if(ownerDraftOpenFor(team,row))card.append(button("Карточка объекта",()=>openOwnerDraft(id,row,view)));
           if(matchingOpenFor(team,row))card.append(button("Подобрать объекты",()=>openStaffMatching(id,row,view)));
           if(quarantineReviewOpenFor(team,row))card.append(button("Карантин клиента",()=>openClientQuarantineReview(id,row,view)));
+          if(quarantineDecisionOpenFor(team,row))card.append(button("Решение по карантину",()=>openClientQuarantineDecision(id,row,view)));
           if(viewingOpenFor(team,row))card.append(button("Управление показом",()=>openStaffShowing(id,row,view)));
           if(chatOpenFor(team,row))card.append(button("Переписка с клиентом",()=>openStaffChat(id,row,view)));
           if(tenantDocuments&&team.role==="owner")card.append(button("Документы",()=>void documents(id,row,view)));
