@@ -251,3 +251,8 @@
 ### 27.12.2026 · Чистая CRM V6
 
 - [Точный чистый CRM-коммит](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/f9a3a6506be096c1e4ed85869d047c1101d180bd) от V5 92bede523bc7cb3d78ea2f90b1d3e6aad886de9e — только точный минимальный патч очереди «Ждут контакта» (blob485f67dc7e384a12206bf5b400cbdf8a225bf613). Не включён локальный contact preparation. [Пакет V6](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/a34aad88478fb3109f14edf887545d430d6a011e) 43 native PASS, 0 skip, 121 исходник; V5 отдельная полная приёмка 38+23. Не сливать чистую CRM поверх общего черновика. В общем CRM HTML 10a159e3656489ea03bf6cd45e5b480f6cc02520 не менялся; 91/91, 136 native PASS, 284 backend/2 optional skip, 82 Python. Рабочая Pages не переключалась.
+
+
+### 27.12.2026 · V6 принят, V7 без изменения CRM
+
+- Точная [приёмка V6](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/26caf4016456feaea1c2e50752215c20c2ba9a4c) — 43 native без пропусков +23 ops, чистая CRM f9a3a6506be096c1e4ed85869d047c1101d180bd. [V7](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/2e4f86f5445414cfc927ffde37b9828b26be754e) сохраняет её же, добавляет контактную навигацию и точный внешний config checker; 45 native без пропусков, ops предстоит. [Форма заявки](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/afa1bf9440dc20f27cd6489289c90f8ae220d1ec): реальный повтор одной заявки не дублирует запись после потери квитанции; в общий черновик принята, V7 пока без этой формы. Общий CRM HTML 10a159e3656489ea03bf6cd45e5b480f6cc02520 прежний, 91/91; общий native 138 PASS exit0, backend285/2 optional skips, Python90. Рабочая Pages не переключалась.
