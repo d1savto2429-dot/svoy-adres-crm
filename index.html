@@ -45,6 +45,7 @@
 .agency-portal-grant-code{user-select:none;overflow-wrap:anywhere;letter-spacing:.04em}
 @media print{.agency-portal-grant{display:none!important}}
 .agency-public-value{margin:0 0 .45rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.staff-invitation-form{display:grid;gap:10px;min-width:0}.staff-invitation-form .agency-field input,.staff-invitation-form .agency-field select{min-height:44px;box-sizing:border-box}.staff-invitation-form button{min-height:44px;max-width:100%;overflow-wrap:anywhere}.staff-invitation-form [role="status"],.staff-invitation-code{overflow-wrap:anywhere}.staff-invitation-code{display:block;margin:.5rem 0;font-family:monospace}.staff-invitation-confirm input{width:auto}.staff-invitation-panel{grid-column:1/-1;min-width:0;margin:0}@media print{.staff-invitation-form,.staff-invitation-code{display:none!important}}
   .staff-privacy-review ul{padding-inline-start:1.2rem}.staff-privacy-review li{overflow-wrap:anywhere;margin-block:1rem}.staff-privacy-review li>div{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}.staff-privacy-review label{flex-basis:100%}
 </style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
@@ -2097,6 +2098,8 @@ function initAgencyIntake(){
   const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
   const tenantStaffMatching=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-matching");
   const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
+  const tenantStaffInvitationUi=!partnerMode&&location.hostname==="127.0.0.1"&&
+    document.querySelector("main").hasAttribute("data-tenant-staff-invitation-ui");
   const tenantStaffPrivacyReview=!partnerMode&&location.hostname==="127.0.0.1"&&
     document.querySelector("main").hasAttribute("data-tenant-staff-privacy-review");
   const tenantStaffAgencyAccessRegister=!partnerMode&&location.hostname==="127.0.0.1"&&
@@ -2122,7 +2125,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView,staffPrivacyReviewView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView,staffPrivacyReviewView,staffInvitationView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2148,13 +2151,15 @@ function initAgencyIntake(){
   const staffCalendarTab=tenantStaffCalendar?button("Показы",()=>show("staff-calendar")):null;
   const propertiesTab=tenantPhotos?button("Недвижимость",()=>show("properties")):null;
   const financeTab=tenantFinanceRead?button(partnerMode?"Мои операции":"Финансы",()=>show("finance")):null;
+  const staffInvitationTab=tenantStaffInvitationUi?button("Приглашения",()=>show("staff-invitations")):null;
+  if(staffInvitationTab){staffInvitationTab.id="tenant-staff-invitations";staffInvitationTab.hidden=true;}
   const staffPrivacyReviewTab=tenantStaffPrivacyReview?button("Запросы о данных",()=>show("staff-privacy-review")):null;
   if(staffPrivacyReviewTab){staffPrivacyReviewTab.id="tenant-staff-privacy-review";staffPrivacyReviewTab.hidden=true;}
   const staffAccessRegisterTab=tenantStaffAgencyAccessRegister?button("Доступ сотрудников",()=>show("staff-access-register")):null;
   if(staffAccessRegisterTab){staffAccessRegisterTab.id="tenant-staff-agency-access-register";staffAccessRegisterTab.hidden=true;}
   if(financeTab){financeTab.id="tenant-finance";financeTab.hidden=true;}
   if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
-  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),...(staffPrivacyReviewTab?[staffPrivacyReviewTab]:[]),refresh);
+  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),...(staffPrivacyReviewTab?[staffPrivacyReviewTab]:[]),...(staffInvitationTab?[staffInvitationTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -2171,6 +2176,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.hidden=preferred()?.role!=="owner";
     if(financeTab)financeTab.hidden=preferred()?.role!==financeRole;
     if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=preferred()?.role!=="owner";
+    if(staffInvitationTab)staffInvitationTab.hidden=preferred()?.role!=="owner";
     if(staffPrivacyReviewTab)staffPrivacyReviewTab.hidden=preferred()?.role!=="owner";
   }
   function clearView(){
@@ -2189,6 +2195,7 @@ function initAgencyIntake(){
     quarantineReviewView?.dispose();quarantineReviewView=undefined;
     quarantineDecisionView?.dispose();quarantineDecisionView=undefined;
     staffAccessRegisterView?.conceal();staffAccessRegisterView=undefined;
+    staffInvitationView?.dispose();staffInvitationView=undefined;
     staffPrivacyReviewView?.conceal();staffPrivacyReviewView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
@@ -2200,6 +2207,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
     if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=true;
+    if(staffInvitationTab)staffInvitationTab.hidden=true;
     if(staffPrivacyReviewTab)staffPrivacyReviewTab.hidden=true;
     clearView();closeSession(message);
   }
@@ -2211,6 +2219,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
+    staffInvitationView?.conceal();
     staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();
     dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();
     try{
@@ -2248,7 +2257,7 @@ function initAgencyIntake(){
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView||staffPrivacyReviewView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView||staffPrivacyReviewView||staffInvitationView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2258,8 +2267,8 @@ function initAgencyIntake(){
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();}
   });
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"){staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();}});
-  window.addEventListener("pagehide",()=>{staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"){staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();staffInvitationView?.conceal();clearInvitationAccept();}});
+  window.addEventListener("pagehide",()=>{staffInvitationView?.conceal();clearInvitationAccept();staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2275,7 +2284,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      dealCommands.clear();financeCommands.clear();publicationCommands.clear();collectionCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
+      clearInvitationAccept();dealCommands.clear();financeCommands.clear();publicationCommands.clear();collectionCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -4669,16 +4678,197 @@ function initAgencyIntake(){
     if(!checking)return refresh();
   }
 
+  const staffInvitationUuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+  const staffInvitationCode=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+  const staffInvitationDate=v=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v);
+  const staffInvitationRole=v=>v==="realtor"||v==="partner";
+  const staffRoleField=()=>{
+    const field=create("select");
+    field.required=true;
+    field.append(new Option("Выберите роль",""),new Option("Риелтор","realtor"),new Option("Партнёр","partner"));
+    return field;
+  };
+  const staffInviteInput=(type,max)=>{
+    const field=create("input");
+    field.type=type;field.required=true;field.maxLength=max;field.autocomplete="off";
+    field.spellcheck=false;field.setAttribute("autocapitalize","off");
+    return field;
+  };
+  const staffInviteConfirm=(heading)=>{
+    const field=create("input");field.type="checkbox";field.required=true;
+    field.setAttribute("aria-label",heading);
+    const control=create("label");control.className="staff-invitation-confirm";
+    control.append(field,document.createTextNode(" "+heading));
+    return {field,control};
+  };
+  const staffInviteStatus=()=>{
+    const notice=create("p");notice.setAttribute("role","status");return notice;
+  };
+  let disposeInvitationAccept=()=>{};
+  function clearInvitationAccept(){disposeInvitationAccept();}
+  if(tenantStaffInvitationUi){
+    const wrapper=create("details");wrapper.id="tenant-staff-invitation-accept";
+    const form=create("form");form.className="staff-invitation-form";
+    form.autocomplete="off";
+    const email=staffInviteInput("email",254),password=staffInviteInput("password",128),
+      scope=staffInviteInput("text",36),invitation=staffInviteInput("text",36),code=staffInviteInput("password",64),
+      role=staffRoleField(),confirm=staffInviteConfirm("Принимаю приглашение в указанное агентство на выбранную роль"),
+      save=create("button","Подтвердить принятие"),notice=staffInviteStatus();
+    const controls=[email,password,scope,invitation,code,role,confirm.field,save];
+    form.append(create("p","Войдите тем подтверждённым аккаунтом, для которого владелец выдал код. До подтверждения доступ не меняется."),
+      label("Email получателя",email),label("Пароль получателя",password),label("ID агентства",scope),
+      label("ID приглашения",invitation),label("Роль в приглашении",role),label("Одноразовый код",code),
+      confirm.control,save,notice);
+    wrapper.append(create("summary","Принять приглашение сотрудника"),form);
+    $("login").append(wrapper);
+    let pending,serial=0;
+    disposeInvitationAccept=()=>{
+      serial++;pending?.abort();pending=undefined;password.value=code.value="";
+      confirm.field.checked=false;notice.textContent="";controls.forEach(field=>field.disabled=false);
+    };
+    wrapper.addEventListener("toggle",()=>{if(!wrapper.open)clearInvitationAccept();});
+    for(const field of [email,password,scope,invitation,code,role])
+      field.addEventListener("input",()=>{confirm.field.checked=false;notice.textContent="";});
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(token||pending||!wrapper.open||!confirm.field.checked||document.visibilityState!=="visible")return;
+      const agency_id=scope.value.trim().toLowerCase(),invitation_id=invitation.value.trim().toLowerCase(),selected=role.value;
+      if(!staffInvitationUuid(agency_id)||!staffInvitationUuid(invitation_id)||!staffInvitationRole(selected)||
+        !staffInvitationCode(code.value.trim())||!email.value.trim()||!password.value){
+        notice.textContent="Проверьте ID агентства, ID приглашения, роль, код и вход.";return;
+      }
+      const payload={agency_id,invitation_id,role:selected,code:code.value.trim(),email:email.value.trim(),
+        password:password.value,confirmation:true};
+      const controller=new AbortController(),epoch=++serial;
+      pending=controller;controls.forEach(field=>field.disabled=true);
+      password.value=code.value="";confirm.field.checked=false;notice.textContent="Проверяю приглашение…";
+      const current=()=>serial===epoch&&pending===controller&&!token&&wrapper.open&&document.visibilityState==="visible";
+      try{
+        const result=await api("tenant_staff_invitation_accept",payload,AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]));
+        if(!current())return;
+        if(!result||Object.keys(result).sort().join(",")!=="accepted_at,agency_id,id,role,status"||
+          result.agency_id!==agency_id||result.id!==invitation_id||result.role!==selected||
+          result.status!=="accepted"||!staffInvitationDate(result.accepted_at))throw Error("Invalid receipt");
+        notice.textContent=selected==="partner"?
+          "Приглашение принято. Войдите в отдельный кабинет партнёра.":
+          "Приглашение принято. Теперь войдите в CRM обычным способом.";
+        email.value=scope.value=invitation.value=role.value="";
+      }catch(error){
+        if(current())notice.textContent=[401,403].includes(error.status)?
+          "Не удалось подтвердить приглашение. Проверьте аккаунт, реквизиты и срок кода.":
+          "Принятие не подтверждено. При необходимости повторите те же данные.";
+      }finally{
+        if(serial===epoch){pending=undefined;controls.forEach(field=>field.disabled=false);}
+      }
+    };
+  }
+  function showStaffInvitations(id,view){
+    const session=token,wrapper=create("section");wrapper.className="staff-invitation-panel";
+    const roleTitle=v=>v==="realtor"?"Риелтор":"Партнёр";
+    const status=staffInviteStatus(),code=create("samp"),display=create("div");
+    code.className="staff-invitation-code";code.id="staff-invitation-one-time-code";
+    display.hidden=true;
+    let requestTimer,requestController,pendingIssue,serial=0;
+    const conceal=()=>{
+      clearTimeout(requestTimer);code.textContent="";display.hidden=true;
+    };
+    const dispose=()=>{serial++;requestController?.abort();requestController=undefined;conceal();};
+    const active=()=>staffInvitationView===scope&&view===generation&&session===token&&id===agency&&
+      preferred()?.role==="owner"&&!checking;
+    const current=epoch=>epoch===serial&&active()&&wrapper.isConnected&&document.visibilityState==="visible";
+    const stop=button("Скрыть код",conceal);
+    const receiptLabel=create("p");receiptLabel.id="staff-invitation-receipt";
+    display.append(create("p","Код показан один раз. Не публикуйте его. CRM не отправляет его получателю."),code,stop);
+    const issueForm=create("form"),revokeForm=create("form");
+    issueForm.className=revokeForm.className="staff-invitation-form";
+    issueForm.autocomplete=revokeForm.autocomplete="off";
+    const recipient=staffInviteInput("text",36),role=staffRoleField(),
+      issueConfirm=staffInviteConfirm("Подтверждаю точный ID получателя и выбранную роль"),
+      issueButton=create("button","Выдать код приглашения"),
+      invitation=staffInviteInput("text",36),revokeConfirm=staffInviteConfirm("Отзываю указанное непринятое приглашение"),
+      revokeButton=create("button","Подтвердить отзыв");
+    issueForm.append(label("ID подтверждённого получателя",recipient),label("Роль сотрудника",role),issueConfirm.control,issueButton);
+    revokeForm.append(label("ID непринятого приглашения",invitation),revokeConfirm.control,revokeButton);
+    wrapper.append(create("h3","Новое приглашение"),create("p","ID агентства: "+id),
+      create("p","Укажите уже известный UUID подтверждённого аккаунта. Приглашение действует 15 минут и не меняет доступ до принятия."),issueForm,
+      status,receiptLabel,display,create("h3","Отзыв непринятого приглашения"),
+      create("p","Отзыв не отключает сотрудника, который уже принял приглашение."),revokeForm);
+    const inputs=[recipient,role,issueConfirm.field,issueButton,invitation,revokeConfirm.field,revokeButton];
+    const busy=value=>inputs.forEach(field=>field.disabled=value);
+    for(const field of [recipient,role])field.addEventListener("input",()=>{
+      issueConfirm.field.checked=false;status.textContent="";conceal();receiptLabel.textContent="";
+    });
+    invitation.addEventListener("input",()=>{revokeConfirm.field.checked=false;status.textContent="";});
+    issueForm.onsubmit=async event=>{
+      event.preventDefault();
+      if(!active()||requestController||!issueConfirm.field.checked||document.visibilityState!=="visible")return;
+      const recipient_id=recipient.value.trim().toLowerCase(),selected=role.value;
+      if(!staffInvitationUuid(recipient_id)||!staffInvitationRole(selected)){status.textContent="Проверьте ID получателя и роль.";return;}
+      if(pendingIssue?.recipient_id!==recipient_id||pendingIssue?.role!==selected)
+        pendingIssue={recipient_id,role:selected,request_id:crypto.randomUUID()};
+      const command=pendingIssue,controller=new AbortController(),epoch=++serial;
+      requestController=controller;busy(true);issueConfirm.field.checked=false;
+      conceal();receiptLabel.textContent="";status.textContent="Запрашиваю приглашение…";
+      try{
+        const result=await scoped("tenant_staff_invitation_issue",id,{...command,confirmation:true},
+          AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]));
+        if(!current(epoch))return;
+        if(!result||Object.keys(result).sort().join(",")!=="agency_id,code,expires_at,id,role"||
+          result.agency_id!==id||!staffInvitationUuid(result.id)||result.role!==selected||
+          !staffInvitationDate(result.expires_at)||(result.code!==null&&!staffInvitationCode(result.code)))
+          throw Error("Invalid receipt");
+        invitation.value=result.id;revokeConfirm.field.checked=false;
+        receiptLabel.textContent="ID приглашения: "+result.id+" · "+roleTitle(result.role)+
+          " · до "+new Date(result.expires_at).toLocaleTimeString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" (Новосибирск)";
+        const remaining=Date.parse(result.expires_at)-Date.now();
+        if(result.code!==null&&remaining>0){
+          code.textContent=result.code;display.hidden=false;
+          requestTimer=setTimeout(conceal,Math.min(60000,remaining));
+          status.textContent="Код выдан. Получатель должен сам подтвердить принятие.";
+        }else status.textContent="Код больше не показывается. При необходимости отзовите непринятое приглашение.";
+      }catch(error){
+        if(current(epoch))status.textContent=error.status===403?"Операция недоступна для этого агентства или аккаунта.":
+          error.status===409?"У этого аккаунта уже может быть действующее приглашение.":
+          "Выдача не подтверждена. Для проверки повторите те же данные.";
+      }finally{if(epoch===serial){requestController=undefined;busy(false);}}
+    };
+    revokeForm.onsubmit=async event=>{
+      event.preventDefault();
+      if(!active()||requestController||!revokeConfirm.field.checked||document.visibilityState!=="visible")return;
+      const invitation_id=invitation.value.trim().toLowerCase();
+      if(!staffInvitationUuid(invitation_id)){status.textContent="Проверьте ID приглашения.";return;}
+      const controller=new AbortController(),epoch=++serial;
+      requestController=controller;busy(true);revokeConfirm.field.checked=false;
+      conceal();status.textContent="Проверяю отзыв…";
+      try{
+        const result=await scoped("tenant_staff_invitation_revoke",id,{invitation_id,confirmation:true},
+          AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]));
+        if(!current(epoch))return;
+        if(!result||Object.keys(result).sort().join(",")!=="agency_id,id,revoked_at,status"||
+          result.id!==invitation_id||result.agency_id!==id||result.status!=="revoked"||
+          !staffInvitationDate(result.revoked_at))throw Error("Invalid receipt");
+        pendingIssue=undefined;invitation.value="";receiptLabel.textContent="";
+        status.textContent="Непринятое приглашение отозвано.";
+      }catch(error){
+        if(current(epoch))status.textContent=error.status===403?"Нельзя отозвать это приглашение. Проверьте ID и статус.":
+          "Отзыв не подтверждён. Повторите тот же ID.";
+      }finally{if(epoch===serial){requestController=undefined;busy(false);}}
+    };
+    const scope={dispose,conceal};staffInvitationView=scope;
+    $("rows").append(wrapper);$("message").textContent="";
+  }
   async function show(kind,notice="",focusApp=null){
     if(!token||!preferred()||(partnerMode&&kind!=="finance"))return;
     if(kind==="properties"&&(!propertiesTab||preferred().role!=="owner"))return;
     if(kind==="finance"&&(!financeTab||preferred().role!==financeRole))return;
     if(kind==="staff-calendar"&&!staffCalendarTab)return;
     if(kind==="staff-access-register"&&(!staffAccessRegisterTab||preferred().role!=="owner"))return;
+    if(kind==="staff-invitations"&&(!staffInvitationTab||preferred().role!=="owner"))return;
     if(kind==="staff-privacy-review"&&(!staffPrivacyReviewTab||preferred().role!=="owner"))return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":kind==="staff-privacy-review"?"Запросы о персональных данных":"Заявки агентства";
+    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":kind==="staff-privacy-review"?"Запросы о персональных данных":kind==="staff-invitations"?"Приглашения сотрудников":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
@@ -4686,6 +4876,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.setAttribute("aria-current",kind==="properties"?"page":"false");
     if(financeTab)financeTab.setAttribute("aria-current",kind==="finance"?"page":"false");
     if(staffAccessRegisterTab)staffAccessRegisterTab.setAttribute("aria-current",kind==="staff-access-register"?"page":"false");
+    if(staffInvitationTab)staffInvitationTab.setAttribute("aria-current",kind==="staff-invitations"?"page":"false");
     if(staffPrivacyReviewTab)staffPrivacyReviewTab.setAttribute("aria-current",kind==="staff-privacy-review"?"page":"false");
     $("message").textContent="Загружаю...";
     try{
@@ -4694,6 +4885,7 @@ function initAgencyIntake(){
       if(kind==="properties"){await showProperties(id,view,notice);return;}
       if(kind==="finance"){await showFinance(id,view);return;}
       if(kind==="staff-access-register"){await showStaffAccessRegister(id,view);return;}
+      if(kind==="staff-invitations"){showStaffInvitations(id,view);return;}
       if(kind==="staff-privacy-review"){await showStaffPrivacyReview(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
         scoped(kind==="clients"?"tenant_clients":"tenant_applications",id),
