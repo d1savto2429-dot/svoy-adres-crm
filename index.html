@@ -96,6 +96,7 @@ if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
 if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property","tenant_portal_grant_issue","tenant_portal_grant_revoke"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
+  $("contact-preparation-title")?.closest("dialog")?.close();
   const version=++requestVersion,session=token;
   try{
     const data=await api(action,action==="apps"?{scope}:undefined);
@@ -1527,6 +1528,77 @@ function addApplicationContact(article,item,actions){
   };
   actions.append(mark);
 }
+const contactPreparationQuestions=new Map([
+  ["buy",["Какой район и тип объекта подходят?","Каков бюджет и к какому сроку нужна сделка?"]],
+  ["sell",["Какой объект и в каком районе нужно продать?","Что важнее: срок продажи или ожидаемая цена?"]],
+  ["rent",["Какой район, срок аренды и дата заселения подходят?","Каков бюджет с учётом возможного залога?"]],
+  ["let",["Когда объект будет свободен и на какой срок его можно сдать?","Какие условия найма нужно согласовать заранее?"]],
+  ["mortgage",["Какова примерная стоимость объекта и размер первоначального взноса?","Нужна ли консультация по порядку обращения в банк? Не обещайте одобрение или ставку."]],
+  ["family",["На какую задачу клиент планирует направить материнский капитал?","Уточните формат сделки и передайте вопрос профильному специалисту; не запрашивайте номера документов при первом контакте."]],
+  ["certificate",["Какой вид жилищного сертификата у клиента?","Уточните сроки и оставьте проверку условий профильному специалисту." ]],
+  ["contract",["Какой вид договора нужен и к какой дате?","Уточните, какие условия уже согласованы сторонами, без запроса паспортных данных в переписке."]],
+  ["other",["Какой результат клиент хочет получить?","Какой срок и следующий шаг ему удобны?"]],
+]);
+const contactPreparationSteps=new Map([
+  ["new","Сверьте заявку и согласуйте удобное время для разговора."],
+  ["in_progress","Сверьте уже согласованное; уточните только оставшиеся вопросы."],
+  ["documents","Уточните, чего не хватает. Документы принимайте только через защищённый раздел CRM."],
+  ["meeting","Проверьте время и место встречи в CRM. Подтвердите их с клиентом."],
+]);
+function addApplicationPreparation(article,item,actions){
+  if(!sessionWatch||!document.querySelector("main[data-first-agency-contact-preparation]")||
+    document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")||
+    location.hostname!=="127.0.0.1"||
+    !["Новая","В работе","Ожидаем документы","Назначена встреча"].includes(item.status)||
+    !(staffRole==="owner"||staffRole==="partner"&&staffTelegramId!=null&&
+      String(item.assigned_telegram_id)===String(staffTelegramId)))return;
+  const open=document.createElement("button");
+  open.type="button";open.textContent="Подготовка к контакту";
+  open.onclick=async()=>{
+    if(open.disabled||!token||!article.isConnected||mode!=="apps"||document.hidden)return;
+    const session=token,version=requestVersion,probe=new AbortController();
+    const current=()=>session===token&&version===requestVersion&&mode==="apps"&&article.isConnected&&!document.hidden;
+    const stop=()=>{if(document.hidden)probe.abort();};
+    const timeout=setTimeout(()=>probe.abort(),8000);
+    open.disabled=true;
+    document.addEventListener("visibilitychange",stop);
+    try{
+      const state=await api("application_contact_preparation",{id:item.id},probe.signal);
+      if(!current()||probe.signal.aborted||$("contact-preparation-title"))return;
+      if(!state||Object.keys(state).sort().join(",")!=="first_contact_recorded,id,service,stage"||
+        state.id!==item.id||typeof state.first_contact_recorded!=="boolean"||
+        !contactPreparationSteps.has(state.stage)||!contactPreparationQuestions.has(state.service))
+        throw Error("Неподтверждённые данные");
+      const dialog=document.createElement("dialog"),heading=document.createElement("h2"),
+        hint=document.createElement("p"),list=document.createElement("ol"),close=document.createElement("button");
+      heading.id="contact-preparation-title";heading.textContent="Подготовка к контакту";
+      dialog.setAttribute("aria-labelledby",heading.id);
+      hint.textContent="Подсказка по правилам CRM, не ИИ. Ничего не сохраняется и не отправляется.";
+      for(const content of [contactPreparationSteps.get(state.stage),...contactPreparationQuestions.get(state.service),
+        state.first_contact_recorded?"Первый контакт уже отмечен. Согласуйте дальнейший шаг.":
+          "После фактического первого контакта отдельно отметьте его в карточке заявки."]){
+        const li=document.createElement("li");li.textContent=content;list.append(li);
+      }
+      close.type="button";close.textContent="Закрыть";close.onclick=()=>dialog.close();
+      const hide=()=>{if(document.hidden&&dialog.open)dialog.close();};
+      const dispose=()=>{document.removeEventListener("visibilitychange",hide);dialog.remove();};
+      dialog.append(heading,hint,list,close);
+      document.body.append(dialog);
+      dialog.addEventListener("close",dispose,{once:true});
+      dialog.showModal();
+      document.addEventListener("visibilitychange",hide);
+    }catch(error){
+      if(current())$("message").textContent=[403,404].includes(error.status)?
+        "Подготовка недоступна: проверьте статус и ответственного в обновлённом списке.":
+        "Не удалось проверить заявку. Подготовка не открыта. Попробуйте позже.";
+    }finally{
+      clearTimeout(timeout);
+      document.removeEventListener("visibilitychange",stop);
+      open.disabled=false;
+    }
+  };
+  actions.append(open);
+}
 function addPropertyPhotos(article,item){
   if(staffRole!=="owner"||!document.querySelector("main[data-managed-photos]")||
      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(item.id))return;
@@ -1882,6 +1954,7 @@ function renderApplicationCardControls(article,item){
   fields.setAttribute("role","group");
   fields.setAttribute("aria-label","Параметры заявки");
   addApplicationContact(article,item,actions);
+  addApplicationPreparation(article,item,actions);
   addViewingControl(actions,item);
   addPropertyDraftControl(actions,item);
   addDealControl(actions,item);
