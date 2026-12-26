@@ -45,6 +45,7 @@
 .agency-portal-grant-code{user-select:none;overflow-wrap:anywhere;letter-spacing:.04em}
 @media print{.agency-portal-grant{display:none!important}}
 .agency-public-value{margin:0 0 .45rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .staff-privacy-review ul{padding-inline-start:1.2rem}.staff-privacy-review li{overflow-wrap:anywhere;margin-block:1rem}.staff-privacy-review li>div{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}.staff-privacy-review label{flex-basis:100%}
 </style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
@@ -2096,6 +2097,8 @@ function initAgencyIntake(){
   const tenantStaffViewings=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-viewings");
   const tenantStaffMatching=!partnerMode&&location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-staff-matching");
   const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
+  const tenantStaffPrivacyReview=!partnerMode&&location.hostname==="127.0.0.1"&&
+    document.querySelector("main").hasAttribute("data-tenant-staff-privacy-review");
   const tenantStaffAgencyAccessRegister=!partnerMode&&location.hostname==="127.0.0.1"&&
     document.querySelector("main").hasAttribute("data-tenant-staff-agency-access-register");
   const tenantStaffClientQuarantineReview=!partnerMode&&location.hostname==="127.0.0.1"&&
@@ -2119,7 +2122,7 @@ function initAgencyIntake(){
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView,staffPrivacyReviewView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2145,11 +2148,13 @@ function initAgencyIntake(){
   const staffCalendarTab=tenantStaffCalendar?button("Показы",()=>show("staff-calendar")):null;
   const propertiesTab=tenantPhotos?button("Недвижимость",()=>show("properties")):null;
   const financeTab=tenantFinanceRead?button(partnerMode?"Мои операции":"Финансы",()=>show("finance")):null;
+  const staffPrivacyReviewTab=tenantStaffPrivacyReview?button("Запросы о данных",()=>show("staff-privacy-review")):null;
+  if(staffPrivacyReviewTab){staffPrivacyReviewTab.id="tenant-staff-privacy-review";staffPrivacyReviewTab.hidden=true;}
   const staffAccessRegisterTab=tenantStaffAgencyAccessRegister?button("Доступ сотрудников",()=>show("staff-access-register")):null;
   if(staffAccessRegisterTab){staffAccessRegisterTab.id="tenant-staff-agency-access-register";staffAccessRegisterTab.hidden=true;}
   if(financeTab){financeTab.id="tenant-finance";financeTab.hidden=true;}
   if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
-  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),refresh);
+  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),...(staffPrivacyReviewTab?[staffPrivacyReviewTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -2166,6 +2171,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.hidden=preferred()?.role!=="owner";
     if(financeTab)financeTab.hidden=preferred()?.role!==financeRole;
     if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=preferred()?.role!=="owner";
+    if(staffPrivacyReviewTab)staffPrivacyReviewTab.hidden=preferred()?.role!=="owner";
   }
   function clearView(){
     generation++;
@@ -2183,6 +2189,7 @@ function initAgencyIntake(){
     quarantineReviewView?.dispose();quarantineReviewView=undefined;
     quarantineDecisionView?.dispose();quarantineDecisionView=undefined;
     staffAccessRegisterView?.conceal();staffAccessRegisterView=undefined;
+    staffPrivacyReviewView?.conceal();staffPrivacyReviewView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
@@ -2193,6 +2200,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
     if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=true;
+    if(staffPrivacyReviewTab)staffPrivacyReviewTab.hidden=true;
     clearView();closeSession(message);
   }
   function arm(){
@@ -2203,7 +2211,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    staffAccessRegisterView?.conceal();
+    staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();
     dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();
     try{
       const latest=eligible(await api(partnerMode?"tenant_partner_memberships":"tenant_memberships",undefined,AbortSignal.timeout(8000)));
@@ -2236,10 +2244,11 @@ function initAgencyIntake(){
         await quarantineReviewView?.refresh();
         await quarantineDecisionView?.refresh();
         await staffAccessRegisterView?.refresh();
+        await staffPrivacyReviewView?.refresh();
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView||staffPrivacyReviewView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2249,8 +2258,8 @@ function initAgencyIntake(){
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();}
   });
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")staffAccessRegisterView?.conceal();});
-  window.addEventListener("pagehide",()=>{staffAccessRegisterView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"){staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();}});
+  window.addEventListener("pagehide",()=>{staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -4562,15 +4571,114 @@ function initAgencyIntake(){
     const scope={conceal,refresh};staffAccessRegisterView=scope;
     if(!checking)return refresh();
   }
+  function showStaffPrivacyReview(id,view){
+    const session=token,container=create("section"),status=create("p"),items=create("div");
+    container.className="staff-privacy-review";
+    container.setAttribute("aria-label","Реестр запросов о персональных данных");
+    status.setAttribute("role","status");
+    container.append(create("p","Принятие на рассмотрение не исполняет запрос, не отзывает согласие и не удаляет данные."),status,items);
+    $("rows").append(container);$("message").textContent="";
+    let serial=0,controller,stack=[null],pending;
+    const current=epoch=>epoch===serial&&staffPrivacyReviewView===scope&&view===generation&&session===token&&
+      agency===id&&preferred()?.role==="owner"&&document.visibilityState==="visible";
+    const isId=x=>typeof x==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+    const isDate=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)&&
+      Number.isFinite(Date.parse(x))&&new Date(x).toISOString()===x;
+    const labels=new Map([["withdraw_consent","Отзыв согласия на обработку персональных данных"],["erase_data","Удаление персональных данных"]]);
+    const format=new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Novosibirsk"});
+    function timed(at){const el=create("time",format.format(new Date(at))+" (Новосибирск)");el.dateTime=at;return el;}
+    function conceal(){serial++;controller?.abort();controller=undefined;pending=undefined;items.replaceChildren();status.textContent="";}
+    async function refresh(next=stack,notice=""){
+      conceal();
+      const epoch=serial;
+      if(!current(epoch))return;
+      controller=new AbortController();status.textContent="Загружаю список…";
+      try{
+        const after=next.at(-1),result=await scoped("tenant_staff_privacy_review_list",id,{after},controller.signal);
+        if(!current(epoch))return;
+        if(!result||Object.keys(result).sort().join(",")!=="agency_id,next_cursor,rows"||
+          result.agency_id!==id||!Array.isArray(result.rows)||result.rows.length>20||
+          !(result.next_cursor===null||result.rows.length===20&&isId(result.next_cursor)&&result.next_cursor===result.rows[19]?.id)||
+          new Set(result.rows.map(r=>r?.id)).size!==result.rows.length||
+          !result.rows.every(r=>r&&Object.keys(r).sort().join(",")==="id,kind,received_at,reviewed_at,status"&&isId(r.id)&&r.id!==after&&
+            labels.has(r.kind)&&isDate(r.received_at)&&(r.status==="received"&&r.reviewed_at===null||
+              r.status==="under_review"&&isDate(r.reviewed_at)&&r.reviewed_at>=r.received_at)))throw Error("Invalid review list");
+        stack=next;
+        status.textContent=notice||(!result.rows.length?"Запросов нет.":"");
+        const list=create("ul");
+        for(const row of result.rows){
+          const card=create("li"),action=create("div");
+          card.append(create("strong",labels.get(row.kind)),create("p","Номер: "+row.id),timed(row.received_at));
+          if(row.status==="under_review"){
+            card.append(create("p","На рассмотрении. Исполнение не подтверждено."),timed(row.reviewed_at));
+          }else{
+            card.append(create("p","Зарегистрирован"),action);
+            const open=button("Проверить принятие на рассмотрение",()=>{
+              if(!current(epoch)||pending)return;
+              const cmd=crypto.randomUUID(),label=create("label"),check=create("input");
+              check.type="checkbox";
+              label.append(check,document.createTextNode(" Подтверждаю принятие запроса "+row.id+" на рассмотрение."));
+              const accept=button("Принять на рассмотрение",async()=>{
+                if(!current(epoch)||pending!==cmd||!check.checked||accept.disabled)return;
+                accept.disabled=true;close.disabled=true;check.disabled=true;
+                status.textContent="Проверяю подтверждение…";
+                try{
+                  const result=await scoped("tenant_staff_privacy_review_accept",id,
+                    {request_id:row.id,kind:row.kind,command:cmd,confirmation:true},controller.signal);
+                  if(!current(epoch)||pending!==cmd)return;
+                  if(!result||Object.keys(result).sort().join(",")!=="agency_id,command,kind,request_id,review_id,reviewed_at,status"||
+                    result.agency_id!==id||result.request_id!==row.id||result.command!==cmd||result.kind!==row.kind||
+                    !isId(result.review_id)||!isDate(result.reviewed_at)||result.reviewed_at<row.received_at||
+                    result.status!=="under_review")throw Error("Invalid review receipt");
+                  await refresh(stack,"Принятие в работу подтверждено. Квитанция: "+result.review_id+".");
+                }catch(error){
+                  if(!current(epoch)||pending!==cmd)return;
+                  if(error.status===403){deny();return;}
+                  if(error.status===409){await refresh(stack,"Запись уже изменилась. Проверьте текущий статус.");return;}
+                  close.disabled=false;check.disabled=false;accept.disabled=!check.checked;
+                  status.textContent="Нет подтверждения. Повторите ту же отправку или обновите список.";
+                }
+              });
+              const close=button("Отмена",()=>{
+                if(!current(epoch)||pending!==cmd)return;
+                pending=undefined;action.replaceChildren(open);status.textContent="";open.focus();
+              });
+              pending=cmd;accept.disabled=true;
+              check.onchange=()=>{accept.disabled=!check.checked;};
+              action.replaceChildren(label,accept,close);check.focus();
+            });
+            action.append(open);
+          }
+          list.append(card);
+        }
+        if(list.children.length)items.append(list);
+        const paging=create("div");
+        if(stack.length>1)paging.append(button("Предыдущие запросы",()=>{if(current(epoch)&&!pending)void refresh(stack.slice(0,-1));}));
+        if(result.next_cursor)paging.append(button("Следующие запросы",()=>{if(current(epoch)&&!pending)void refresh([...stack,result.next_cursor]);}));
+        if(paging.children.length)items.append(paging);
+      }catch(error){
+        if(!current(epoch))return;
+        if(error.status===403){deny();return;}
+        status.textContent="Не удалось проверить запросы. Обновите список.";
+      }
+    }
+    function deny(){
+      staffPrivacyReviewTab.hidden=true;void show(defaultSection,"Нет доступа к реестру запросов.");
+    }
+    const scope={conceal,refresh};staffPrivacyReviewView=scope;
+    if(!checking)return refresh();
+  }
+
   async function show(kind,notice="",focusApp=null){
     if(!token||!preferred()||(partnerMode&&kind!=="finance"))return;
     if(kind==="properties"&&(!propertiesTab||preferred().role!=="owner"))return;
     if(kind==="finance"&&(!financeTab||preferred().role!==financeRole))return;
     if(kind==="staff-calendar"&&!staffCalendarTab)return;
     if(kind==="staff-access-register"&&(!staffAccessRegisterTab||preferred().role!=="owner"))return;
+    if(kind==="staff-privacy-review"&&(!staffPrivacyReviewTab||preferred().role!=="owner"))return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":"Заявки агентства";
+    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":kind==="staff-privacy-review"?"Запросы о персональных данных":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
@@ -4578,6 +4686,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.setAttribute("aria-current",kind==="properties"?"page":"false");
     if(financeTab)financeTab.setAttribute("aria-current",kind==="finance"?"page":"false");
     if(staffAccessRegisterTab)staffAccessRegisterTab.setAttribute("aria-current",kind==="staff-access-register"?"page":"false");
+    if(staffPrivacyReviewTab)staffPrivacyReviewTab.setAttribute("aria-current",kind==="staff-privacy-review"?"page":"false");
     $("message").textContent="Загружаю...";
     try{
       if(kind==="tasks"){await showTasks(id,view,notice);return;}
@@ -4585,6 +4694,7 @@ function initAgencyIntake(){
       if(kind==="properties"){await showProperties(id,view,notice);return;}
       if(kind==="finance"){await showFinance(id,view);return;}
       if(kind==="staff-access-register"){await showStaffAccessRegister(id,view);return;}
+      if(kind==="staff-privacy-review"){await showStaffPrivacyReview(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
         scoped(kind==="clients"?"tenant_clients":"tenant_applications",id),
         kind==="applications"?scoped("tenant_clients",id):[],
