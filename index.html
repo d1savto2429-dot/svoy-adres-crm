@@ -2100,6 +2100,8 @@ function initAgencyIntake(){
   const tenantStaffCollections=tenantStaffMatching&&document.querySelector("main").hasAttribute("data-tenant-staff-collections");
   const tenantStaffInvitationUi=!partnerMode&&location.hostname==="127.0.0.1"&&
     document.querySelector("main").hasAttribute("data-tenant-staff-invitation-ui");
+  const tenantStaffAccessRevokeUi=!partnerMode&&location.hostname==="127.0.0.1"&&
+    document.querySelector("main").hasAttribute("data-tenant-staff-access-revoke-ui");
   const tenantStaffPrivacyReview=!partnerMode&&location.hostname==="127.0.0.1"&&
     document.querySelector("main").hasAttribute("data-tenant-staff-privacy-review");
   const tenantStaffAgencyAccessRegister=!partnerMode&&location.hostname==="127.0.0.1"&&
@@ -2122,10 +2124,11 @@ function initAgencyIntake(){
   const tenantPartnerShares=partnerMode&&tenantFinanceWrite&&document.querySelector("main").hasAttribute("data-tenant-partner-finance-shares");
   const tenantFinancePayouts=tenantFinanceShares&&document.querySelector("main").hasAttribute("data-tenant-finance-payouts");
   const tenantPartnerPayouts=tenantPartnerShares&&document.querySelector("main").hasAttribute("data-tenant-partner-finance-payouts");
+  const staffAccessRevokeCommands=new Map(); // one unresolved exact request per owned agency, login memory only
   const financeCommands=new Map(); // one uncertain receipt per agency, session memory only
   const dealCommands=new Map(); // session-scoped uncertain receipts, never written to storage
   const publicationCommands=new Map(); // one exact uncertain request per agency and login
-  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView,staffPrivacyReviewView,staffInvitationView;
+  let propertyView,publicationView,catalogEditView,dealView,financeView,staffChatView,ownerDraftView,portalGrantView,viewingView,staffCalendarView,matchingView,quarantineReviewView,quarantineDecisionView,staffAccessRegisterView,staffPrivacyReviewView,staffInvitationView,staffAccessRevokeView;
   const tenantUploads=document.querySelector("main").getAttribute("data-tenant-document-uploads");
   const create=(tag,text="")=>{
     const el=document.createElement(tag);el.textContent=text;return el;
@@ -2153,13 +2156,15 @@ function initAgencyIntake(){
   const financeTab=tenantFinanceRead?button(partnerMode?"Мои операции":"Финансы",()=>show("finance")):null;
   const staffInvitationTab=tenantStaffInvitationUi?button("Приглашения",()=>show("staff-invitations")):null;
   if(staffInvitationTab){staffInvitationTab.id="tenant-staff-invitations";staffInvitationTab.hidden=true;}
+  const staffAccessRevokeTab=tenantStaffAccessRevokeUi?button("Отзыв доступа",()=>show("staff-access-revoke")):null;
+  if(staffAccessRevokeTab){staffAccessRevokeTab.id="tenant-staff-access-revoke";staffAccessRevokeTab.hidden=true;}
   const staffPrivacyReviewTab=tenantStaffPrivacyReview?button("Запросы о данных",()=>show("staff-privacy-review")):null;
   if(staffPrivacyReviewTab){staffPrivacyReviewTab.id="tenant-staff-privacy-review";staffPrivacyReviewTab.hidden=true;}
   const staffAccessRegisterTab=tenantStaffAgencyAccessRegister?button("Доступ сотрудников",()=>show("staff-access-register")):null;
   if(staffAccessRegisterTab){staffAccessRegisterTab.id="tenant-staff-agency-access-register";staffAccessRegisterTab.hidden=true;}
   if(financeTab){financeTab.id="tenant-finance";financeTab.hidden=true;}
   if(propertiesTab){propertiesTab.id="tenant-properties";propertiesTab.hidden=true;}
-  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),...(staffPrivacyReviewTab?[staffPrivacyReviewTab]:[]),...(staffInvitationTab?[staffInvitationTab]:[]),refresh);
+  nav.replaceChildren(signOut,...(partnerMode?[]:[appsTab,clientsTab]),...(propertiesTab?[propertiesTab]:[]),...(tasksTab?[tasksTab]:[]),...(staffCalendarTab?[staffCalendarTab]:[]),...(financeTab?[financeTab]:[]),...(staffAccessRegisterTab?[staffAccessRegisterTab]:[]),...(staffAccessRevokeTab?[staffAccessRevokeTab]:[]),...(staffPrivacyReviewTab?[staffPrivacyReviewTab]:[]),...(staffInvitationTab?[staffInvitationTab]:[]),refresh);
   nav.after(workspace);
   $("search").hidden=$("filter").hidden=$("taskform").hidden=true;
   const banner=create("p","Локальный стенд · только учебные данные");
@@ -2177,6 +2182,7 @@ function initAgencyIntake(){
     if(financeTab)financeTab.hidden=preferred()?.role!==financeRole;
     if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=preferred()?.role!=="owner";
     if(staffInvitationTab)staffInvitationTab.hidden=preferred()?.role!=="owner";
+    if(staffAccessRevokeTab)staffAccessRevokeTab.hidden=preferred()?.role!=="owner";
     if(staffPrivacyReviewTab)staffPrivacyReviewTab.hidden=preferred()?.role!=="owner";
   }
   function clearView(){
@@ -2196,18 +2202,20 @@ function initAgencyIntake(){
     quarantineDecisionView?.dispose();quarantineDecisionView=undefined;
     staffAccessRegisterView?.conceal();staffAccessRegisterView=undefined;
     staffInvitationView?.dispose();staffInvitationView=undefined;
+    staffAccessRevokeView?.dispose();staffAccessRevokeView=undefined;
     staffPrivacyReviewView?.conceal();staffPrivacyReviewView=undefined;
     for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
     $("rows").replaceChildren();$("stats").replaceChildren();
   }
   function leave(message=""){
     clearTimeout(timer);
-    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;collectionCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();
+    teams=[];agency="";section=defaultSection;choose.replaceChildren();checking=false;staffAccessRevokeCommands.clear();collectionCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();
     summary.textContent="";
     if(propertiesTab)propertiesTab.hidden=true;
     if(financeTab)financeTab.hidden=true;
     if(staffAccessRegisterTab)staffAccessRegisterTab.hidden=true;
     if(staffInvitationTab)staffInvitationTab.hidden=true;
+    if(staffAccessRevokeTab)staffAccessRevokeTab.hidden=true;
     if(staffPrivacyReviewTab)staffPrivacyReviewTab.hidden=true;
     clearView();closeSession(message);
   }
@@ -2219,7 +2227,7 @@ function initAgencyIntake(){
     if(!token||checking)return;
     if(document.visibilityState==="hidden"){arm();return;}
     const session=token;checking=true;
-    staffInvitationView?.conceal();
+    staffInvitationView?.conceal();staffAccessRevokeView?.conceal();
     staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();
     dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();
     try{
@@ -2227,6 +2235,7 @@ function initAgencyIntake(){
       if(session!==token)return;
       const previous=preferred();
       teams=latest;
+      for(const id of staffAccessRevokeCommands.keys())if(!teams.some(row=>row.agency_id===id&&row.role==="owner"))staffAccessRevokeCommands.delete(id);
       for(const [key,cmd] of tenantOwnerDraftCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role==="owner"))tenantOwnerDraftCommands.delete(key);
       for(const [key,cmd] of staffChatCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))staffChatCommands.delete(key);
       for(const [key,cmd] of collectionCommands)if(!teams.some(row=>row.agency_id===cmd.agency&&row.role===cmd.role))collectionCommands.delete(key);
@@ -2257,7 +2266,7 @@ function initAgencyIntake(){
       }
     }catch(error){
       if(!token)leave(error.message);
-      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView||staffPrivacyReviewView||staffInvitationView)){
+      else if(session===token&&(section==="properties"||dealView||financeView||staffChatView||ownerDraftView||portalGrantView||viewingView||staffCalendarView||matchingView||quarantineReviewView||quarantineDecisionView||staffAccessRegisterView||staffPrivacyReviewView||staffInvitationView||staffAccessRevokeView)){
         clearView();$("message").textContent="Не удалось проверить доступ. Обновите список.";
       }
     }
@@ -2267,8 +2276,8 @@ function initAgencyIntake(){
   document.addEventListener("visibilitychange",()=>{
     if(document.visibilityState==="visible")void verifyAccess();else{dealView?.conceal();financeView?.conceal();publicationView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();}
   });
-  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"){staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();staffInvitationView?.conceal();clearInvitationAccept();}});
-  window.addEventListener("pagehide",()=>{staffInvitationView?.conceal();clearInvitationAccept();staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible"){staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();staffInvitationView?.conceal();staffAccessRevokeView?.conceal();clearInvitationAccept();}});
+  window.addEventListener("pagehide",()=>{staffInvitationView?.conceal();staffAccessRevokeView?.conceal();clearInvitationAccept();staffAccessRegisterView?.conceal();staffPrivacyReviewView?.conceal();catalogEditView?.conceal();staffChatView?.conceal();ownerDraftView?.conceal();portalGrantView?.conceal();viewingView?.conceal();staffCalendarView?.conceal();matchingView?.conceal();quarantineReviewView?.conceal();quarantineDecisionView?.conceal();});
   choose.onchange=()=>{
     if(!teams.some(row=>row.agency_id===choose.value))return;
     agency=choose.value;updateChooser();void show(defaultSection);
@@ -2284,7 +2293,7 @@ function initAgencyIntake(){
       teams=eligible(result.memberships);
       if(!teams.length||typeof result.token!=="string"||!result.token||typeof result.user_id!=="string")
         throw Error("Нет доступных агентств.");
-      clearInvitationAccept();dealCommands.clear();financeCommands.clear();publicationCommands.clear();collectionCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
+      clearInvitationAccept();staffAccessRevokeCommands.clear();dealCommands.clear();financeCommands.clear();publicationCommands.clear();collectionCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();token=result.token;staffUserId=result.user_id;
       agency=teams[0].agency_id;updateChooser();
       $("password").value="";$("login").hidden=true;$("panel").hidden=false;
       arm();await show(defaultSection);
@@ -4763,6 +4772,80 @@ function initAgencyIntake(){
       }
     };
   }
+  function showStaffAccessRevoke(id,view){
+    const session=token,wrapper=create("section"),form=create("form");
+    wrapper.className="staff-access-revoke-panel";
+    form.className="staff-invitation-form";form.autocomplete="off";
+    const member=staffInviteInput("text",36),role=staffRoleField();
+    const confirm=staffInviteConfirm("Подтверждаю отключение указанного сотрудника только в выбранном агентстве");
+    const submit=create("button","Отключить доступ к агентству");
+    const status=staffInviteStatus(),receipt=create("p");
+    const guidance="Для проверки повторите тот же ID и роль.";
+    const fields=[member,role,confirm.field,submit];
+    const roleTitle=v=>v==="realtor"?"Риелтор":"Партнёр";
+    let controller,serial=0;
+    const busy=value=>fields.forEach(el=>el.disabled=value);
+    const active=()=>staffAccessRevokeView===scope&&view===generation&&session===token&&id===agency&&
+      preferred()?.role==="owner"&&!checking&&document.visibilityState==="visible"&&wrapper.isConnected;
+    const conceal=()=>{
+      serial++;const uncertain=Boolean(controller);
+      controller?.abort();controller=undefined;busy(false);confirm.field.checked=false;
+      receipt.textContent="";
+      status.textContent=uncertain||staffAccessRevokeCommands.has(id)?"Отключение не подтверждено. "+guidance:"";
+      if(document.visibilityState!=="visible")member.value=role.value="";
+    };
+    const dispose=()=>{conceal();member.value=role.value="";status.textContent="";};
+    const pending=staffAccessRevokeCommands.get(id);
+    if(pending){member.value=pending.member_user_id;role.value=pending.role;status.textContent="Отключение не подтверждено. "+guidance;}
+    for(const field of [member,role])field.addEventListener("input",()=>{
+      confirm.field.checked=false;receipt.textContent="";
+      status.textContent=staffAccessRevokeCommands.has(id)?"Отключение не подтверждено. "+guidance:"";
+    });
+    form.append(label("Известный ID сотрудника",member),label("Текущая роль сотрудника",role),confirm.control,submit);
+    wrapper.append(create("h3","Отзыв доступа сотрудника"),create("p","Агентство: "+preferred().agencies.name),
+      create("p","Введите известный UUID риелтора или партнёра. Это не завершает вход в другие агентства и не переназначает заявки."),form,status,receipt);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!active()||controller||!confirm.field.checked)return;
+      const member_user_id=member.value.trim().toLowerCase(),selected=role.value;
+      if(!staffInvitationUuid(member_user_id)||member_user_id===staffUserId||!staffInvitationRole(selected)){
+        status.textContent="Проверьте ID и роль. Свой доступ отключить нельзя.";confirm.field.checked=false;return;
+      }
+      let command=staffAccessRevokeCommands.get(id);
+      if(command&&(command.member_user_id!==member_user_id||command.role!==selected)){
+        status.textContent="Сначала проверьте ранее отправленное отключение. "+guidance;
+        confirm.field.checked=false;return;
+      }
+      if(!command){
+        command={member_user_id,role:selected,request_id:crypto.randomUUID()};
+        staffAccessRevokeCommands.set(id,command);
+      }
+      const request=new AbortController(),epoch=++serial;
+      controller=request;confirm.field.checked=false;busy(true);receipt.textContent="";
+      status.textContent="Проверяю отключение доступа…";
+      try{
+        const result=await scoped("tenant_staff_access_revoke",id,{...command,confirmation:true},
+          AbortSignal.any([request.signal,AbortSignal.timeout(12000)]));
+        if(epoch!==serial||!active())return;
+        if(!result||Object.keys(result).sort().join(",")!=="agency_id,id,member_user_id,revoked_at,role,status"||
+          !staffInvitationUuid(result.id)||result.agency_id!==id||result.member_user_id!==member_user_id||
+          result.role!==selected||result.status!=="inactive"||!staffInvitationDate(result.revoked_at))
+          throw Error("Invalid staff access receipt");
+        staffAccessRevokeCommands.delete(id);member.value=role.value="";
+        status.textContent="Доступ сотрудника в этом агентстве отключён.";
+        receipt.textContent="Квитанция: "+result.id+" · "+roleTitle(selected)+" · "+
+          new Date(result.revoked_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})+" (Новосибирск)";
+      }catch(error){
+        if(epoch!==serial||!active())return;
+        if([400,403,409].includes(error.status)){
+          staffAccessRevokeCommands.delete(id);
+          status.textContent="Отключение недоступно. Проверьте агентство, ID и текущую роль.";
+        }else status.textContent="Отключение не подтверждено. "+guidance;
+      }finally{if(epoch===serial){controller=undefined;busy(false);}}
+    };
+    const scope={conceal,dispose};staffAccessRevokeView=scope;
+    $("rows").append(wrapper);$("message").textContent="";
+  }
   function showStaffInvitations(id,view){
     const session=token,wrapper=create("section");wrapper.className="staff-invitation-panel";
     const roleTitle=v=>v==="realtor"?"Риелтор":"Партнёр";
@@ -4864,11 +4947,12 @@ function initAgencyIntake(){
     if(kind==="finance"&&(!financeTab||preferred().role!==financeRole))return;
     if(kind==="staff-calendar"&&!staffCalendarTab)return;
     if(kind==="staff-access-register"&&(!staffAccessRegisterTab||preferred().role!=="owner"))return;
+    if(kind==="staff-access-revoke"&&(!staffAccessRevokeTab||preferred().role!=="owner"))return;
     if(kind==="staff-invitations"&&(!staffInvitationTab||preferred().role!=="owner"))return;
     if(kind==="staff-privacy-review"&&(!staffPrivacyReviewTab||preferred().role!=="owner"))return;
     clearView();
     const view=generation,id=agency,team=preferred();section=kind;
-    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":kind==="staff-privacy-review"?"Запросы о персональных данных":kind==="staff-invitations"?"Приглашения сотрудников":"Заявки агентства";
+    $("heading").textContent=kind==="finance"?(partnerMode?"Мои финансовые операции":"Финансы агентства"):kind==="properties"?"Недвижимость агентства":kind==="clients"?"Клиенты агентства":kind==="tasks"?"Календарь и задачи":kind==="staff-calendar"?"Предстоящие показы":kind==="staff-access-register"?"Доступ сотрудников":kind==="staff-privacy-review"?"Запросы о персональных данных":kind==="staff-access-revoke"?"Отзыв доступа сотрудника":kind==="staff-invitations"?"Приглашения сотрудников":"Заявки агентства";
     appsTab.setAttribute("aria-current",kind==="applications"?"page":"false");
     clientsTab.setAttribute("aria-current",kind==="clients"?"page":"false");
     if(tasksTab)tasksTab.setAttribute("aria-current",kind==="tasks"?"page":"false");
@@ -4876,6 +4960,7 @@ function initAgencyIntake(){
     if(propertiesTab)propertiesTab.setAttribute("aria-current",kind==="properties"?"page":"false");
     if(financeTab)financeTab.setAttribute("aria-current",kind==="finance"?"page":"false");
     if(staffAccessRegisterTab)staffAccessRegisterTab.setAttribute("aria-current",kind==="staff-access-register"?"page":"false");
+    if(staffAccessRevokeTab)staffAccessRevokeTab.setAttribute("aria-current",kind==="staff-access-revoke"?"page":"false");
     if(staffInvitationTab)staffInvitationTab.setAttribute("aria-current",kind==="staff-invitations"?"page":"false");
     if(staffPrivacyReviewTab)staffPrivacyReviewTab.setAttribute("aria-current",kind==="staff-privacy-review"?"page":"false");
     $("message").textContent="Загружаю...";
@@ -4885,6 +4970,7 @@ function initAgencyIntake(){
       if(kind==="properties"){await showProperties(id,view,notice);return;}
       if(kind==="finance"){await showFinance(id,view);return;}
       if(kind==="staff-access-register"){await showStaffAccessRegister(id,view);return;}
+      if(kind==="staff-access-revoke"){showStaffAccessRevoke(id,view);return;}
       if(kind==="staff-invitations"){showStaffInvitations(id,view);return;}
       if(kind==="staff-privacy-review"){await showStaffPrivacyReview(id,view);return;}
       const [primary,linked,staff]=await Promise.all([
