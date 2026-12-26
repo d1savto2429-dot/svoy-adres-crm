@@ -1122,7 +1122,11 @@ function addApplicationMessages(article,item,internal=false){
 function applicationScopes(){
   const filter=document.createElement("nav");
   filter.setAttribute("aria-label","Очередь заявок");
-  for(const [value,title] of [["all","Все"],["new","Новые"],["mine","Мои"]]){
+  const scopes=[["all","Все"],["new","Новые"],["mine","Мои"]];
+  if(sessionWatch&&!document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")&&
+    (staffRole==="owner"||(staffRole==="partner"&&staffTelegramId!=null)))
+    scopes.push(["contact","Ждут контакта"]);
+  for(const [value,title] of scopes){
     const button=document.createElement("button");
     button.textContent=title;
     button.setAttribute("aria-pressed",String(appScope===value));
@@ -1135,6 +1139,21 @@ function applicationListToolbar(){
   const toolbar=document.createElement("div");
   toolbar.className="application-list-toolbar";
   toolbar.append(applicationScopes());
+  if(appScope==="contact"){
+    const notice=document.createElement("p");
+    notice.textContent=items.length
+      ?"До 100 открытых заявок без отметки первого контакта. Сначала самые давние."
+      :"Открытых заявок без отметки первого контакта нет.";
+    toolbar.append(notice);
+    const refresh=document.createElement("button");
+    refresh.type="button";
+    refresh.textContent="Обновить очередь";
+    refresh.onclick=async()=>{
+      refresh.disabled=true;
+      try{await load("apps","contact");}finally{refresh.disabled=false;}
+    };
+    toolbar.append(refresh);
+  }
   if(staffRole==="owner"){
     const trash=intakeTrashButton("apps");
     trash.className="application-list-trash";
