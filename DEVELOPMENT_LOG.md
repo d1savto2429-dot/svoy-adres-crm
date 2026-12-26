@@ -236,3 +236,8 @@
 ### 27.12.2026 · Чистый кандидат V4, отдельная ветка
 
 - [Чистый CRM-коммит](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/92bede523bc7cb3d78ea2f90b1d3e6aad886de9e) от точного V3 569f0f157fc872f20c806487dd7269f1342c51e2, ветка draft/first-agency-candidate-v4-20261227-01: только одна CSS-правка печати на чистом предке. Blob bb8333b953e4a512902c06a57ae8ffbbb1753734. [Парный пакет V4](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/4ae24d651183e3498bbd1884537e3811fc038b57): 36 native PASS без пропусков, физический XML/PDF/Calc, первый контакт. [V4 ops](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/5e569fac004f4058d4fda1b08ac885047f2d5eaa) 23/23, production_authorized=false. Общий CRM HTML не менялся (401c69b6595e17014211be602372b940d117a76a), CRM повторно 91/91. Не сливать чистую ветку V4 поверх расширенного черновика. Работающая Pages не переключалась.
+
+
+### 27.12.2026 · Подготовка к контакту
+
+- [CRM](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/2372aef56ec18e79ccfbad2519849c70e67a01e2), [парный сервер](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/e603b22fb5f968d39bb56b23f3a0fe476f7c5e92). Подсказка по правилам для текущей заявки, не ИИ; проверяет фактическую роль и назначение, услугу/статус и отметку первого контакта; не содержит контактов или деталей заявки, не изменяет данные и не отправляет. Owner/exact assigned partner, закрытая/чужая/переназначенная отказана. Только локальный парный опциональный режим, выключен по умолчанию. Native 24/24, два новых сценария; CRM 91/91; host1/1. Общий HTML 145b057167033b698243c99e667afba61d480286 и **129 native PASS**, backend284 PASS/2 optional skip, Python74/74. V4 отдельно принят 36+23, его чистый HTML не менялся. Рабочая Pages не переключалась.
