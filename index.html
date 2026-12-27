@@ -168,6 +168,28 @@ main{max-width:1280px}
 .application-card-fields:empty{display:none}
 .application-card-fields .application-card-field select{border-color:#afc7bc}
 .application-card-secondary{margin-block-start:2px}
+.public-property-options{
+  box-sizing:border-box;width:min(660px,calc(100% - 20px));max-height:min(88dvh,calc(100% - 20px));
+  padding:clamp(12px,3vw,24px);color:var(--crm-ink);border:1px solid var(--crm-line);overflow:auto
+}
+.public-property-options h2{margin:0 0 8px}
+.public-property-options p{line-height:1.4}
+.public-property-options form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.public-property-options label{font-weight:600;min-width:0}
+.public-property-options label:nth-child(-n+3),.public-option-actions{grid-column:1/-1}
+.public-property-options input,.public-property-options select{
+  box-sizing:border-box;width:100%;min-height:44px;margin:4px 0 0;
+  color:var(--crm-ink);background:var(--crm-paper);border:1px solid #afc7bc;border-radius:8px
+}
+.public-property-options [aria-invalid="true"]{border-color:#a32020}
+.public-option-actions{display:flex;flex-wrap:wrap;gap:8px}
+.public-option-actions button{min-height:44px;white-space:normal;max-width:100%;margin:0}
+.public-option-actions button[type="button"]{background:#475569}
+.public-option-results ol{margin:0;padding-inline-start:26px}
+.public-option-results li{margin:8px 0;padding:8px;border:1px solid var(--crm-line);border-radius:8px;overflow-wrap:anywhere}
+.public-option-results li p{margin:3px 0}
+.public-option-results code{font-size:.9em}
+@media(max-width:380px){.public-property-options input{padding-inline:8px}}
 .first-contact-preparation{
   box-sizing:border-box;width:min(540px,calc(100% - 24px));max-height:calc(100% - 32px);
   padding:clamp(14px,4vw,24px);overflow:auto;color:var(--crm-green);border:1px solid var(--crm-line)
@@ -214,10 +236,10 @@ main{max-width:1280px}
 }
 </style><main><header class="crm-masthead"><span class="crm-mark" aria-hidden="true"><svg viewBox="0 0 28 28" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.5 14 4l11 9.5M6.5 11v13h15V11M11 24v-8h6v8"/></svg></span><div><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small></div></header><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav class="crm-navigation" aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><div class="crm-list-controls"><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select></div><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
-let sessionTimer, sessionCheck,closeFirstContactPreparation;
+let sessionTimer, sessionCheck,closeFirstContactPreparation,closePublicPropertyOptions;
 let contactDeadlineFilter="all",contactQueueDenied=false,calendarDeskFilter="all";
 function closeSession(message=""){
-  closeFirstContactPreparation?.();
+  closeFirstContactPreparation?.();closePublicPropertyOptions?.();
   pendingDeals.clear();pendingPropertyDrafts.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
@@ -264,7 +286,7 @@ if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
 if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property","tenant_portal_grant_issue","tenant_portal_grant_revoke"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
-  closeFirstContactPreparation?.();
+  closeFirstContactPreparation?.();closePublicPropertyOptions?.();
   const version=++requestVersion,session=token;
   try{
     const data=await api(action,action==="apps"?{scope}:undefined);
@@ -1863,6 +1885,199 @@ function addFirstContactPreparation(article,item,actions){
   };
   actions.append(opener);
 }
+// This first-agency query uses the current application and ordinary CRM session.
+// No results are cached, stored or sent; the server checks scope and publication.
+const publicOptionKinds=Object.freeze({
+  apartment:"Квартира",house:"Дом",land:"Участок",commercial:"Коммерческая недвижимость",other:"Другое"
+});
+const publicOptionOperations=Object.freeze({sale:"Продажа",rent:"Аренда"});
+const publicOptionOrders=Object.freeze({newest:"Сначала новые",price_asc:"Сначала дешевле",area_desc:"Сначала больше площадь"});
+const publicOptionFields=["area_m2_x100","id","kind","operation","price_kop","rooms"];
+const publicOptionUuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const publicOptionLimits=Object.freeze({price:[0,99_999_999_999_999],area:[1,999_999_999],rooms:[0,30]});
+function publicOptionsAllowed(item){
+  return firstContactPreparationAllowed(item)&&typeof item.id==="string"&&publicOptionUuid.test(item.id)&&
+    !document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]");
+}
+function addPublicPropertyOptions(article,item,actions){
+  if(!publicOptionsAllowed(item))return;
+  const node=(tag,text)=>{
+    const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;
+  };
+  const opener=node("button","Подобрать объекты");
+  opener.type="button";opener.setAttribute("aria-haspopup","dialog");
+  opener.onclick=()=>{
+    if(!article.isConnected||!publicOptionsAllowed(item)||document.hidden||
+       closeFirstContactPreparation||closePublicPropertyOptions)return;
+    const session=token,version=requestVersion,role=staffRole,telegram=staffTelegramId,user=staffUserId;
+    const dialog=node("dialog"),title=node("h2","Подбор опубликованных объектов"),form=node("form");
+    const hint=node("p","Выберите условия поиска. Заявка не изменится, ничего не отправится клиенту.");
+    const help=node("p","Пустая граница не ограничивает поиск. Цена в рублях, площадь в м²; до двух знаков после запятой. 0 комнат — студия.");
+    const status=node("p"),results=node("div"),buttons=node("div"),submit=node("button","Найти объекты"),close=node("button","Закрыть");
+    const controls=new Map();
+    dialog.className="public-property-options";
+    title.id="public-property-options-title";help.id="public-property-options-help";
+    dialog.setAttribute("aria-labelledby",title.id);form.setAttribute("aria-describedby",help.id);
+    status.setAttribute("role","status");
+    results.className="public-option-results";buttons.className="public-option-actions";
+    submit.type="submit";close.type="button";
+    function field(name,caption,values,empty,category){
+      const label=node("label",caption),input=node(values?"select":"input");
+      input.name=name;
+      if(values){
+        if(empty)input.append(new Option(empty,""));
+        for(const [v,t] of Object.entries(values))input.append(new Option(t,v));
+      }else{
+        input.inputMode=category==="rooms"?"numeric":"decimal";
+        input.maxLength=category==="price"?15:category==="area"?10:2;
+      }
+      controls.set(name,input);label.append(input);form.append(label);return input;
+    }
+    const operation=field("operation","Вид сделки",publicOptionOperations,"Выберите вид сделки");operation.required=true;
+    field("kind","Тип объекта",publicOptionKinds,"Любой тип");
+    field("order","Сортировка",publicOptionOrders);
+    const filters=[
+      ["min_price_kop","Цена от, ₽","price"],["max_price_kop","Цена до, ₽","price"],
+      ["min_area_m2_x100","Площадь от, м²","area"],["max_area_m2_x100","Площадь до, м²","area"],
+      ["min_rooms","Комнат от","rooms"],["max_rooms","Комнат до","rooms"]
+    ];
+    for(const [name,caption,category] of filters)field(name,caption,null,null,category);
+    buttons.append(submit,close);form.append(buttons);
+    dialog.append(title,hint,help,form,status,results);
+    let request,expiry,serial=0,closed=false,denied=false;
+    const current=()=>!closed&&dialog.open&&article.isConnected&&!document.hidden&&token===session&&requestVersion===version&&
+      staffRole===role&&staffTelegramId===telegram&&staffUserId===user&&publicOptionsAllowed(item);
+    const clear=(message="")=>{
+      ++serial;request?.abort();request=undefined;clearTimeout(expiry);
+      results.replaceChildren();results.removeAttribute("aria-busy");
+      status.textContent=message;submit.disabled=denied;
+    };
+    const dispose=()=>{
+      if(closed)return;
+      closed=true;clear();watch.disconnect();
+      document.removeEventListener("visibilitychange",visibility);
+      window.removeEventListener("pagehide",dispose);window.removeEventListener("offline",offline);
+      $("panel").removeEventListener("click",navigation,true);
+      if(closePublicPropertyOptions===dispose)closePublicPropertyOptions=undefined;
+      if(dialog.open)dialog.close();
+      dialog.remove();
+    };
+    const visibility=()=>{if(document.hidden)dispose();};
+    const offline=()=>clear("Нет подключения. Когда связь восстановится, обновите поиск.");
+    const navigation=event=>{if(event.target.closest?.("nav"))dispose();};
+    const watch=new MutationObserver(()=>{if(!current())dispose();});
+    document.addEventListener("visibilitychange",visibility);
+    window.addEventListener("pagehide",dispose);window.addEventListener("offline",offline);
+    $("panel").addEventListener("click",navigation,true);
+    dialog.addEventListener("cancel",event=>{event.preventDefault();dispose();});
+    dialog.addEventListener("close",dispose,{once:true});
+    close.onclick=dispose;
+    closePublicPropertyOptions=dispose;
+    document.body.append(dialog);dialog.showModal();operation.focus();
+    watch.observe($("rows"),{childList:true,subtree:true});
+    const inRange=(n,category)=>Number.isSafeInteger(n)&&n>=publicOptionLimits[category][0]&&n<=publicOptionLimits[category][1];
+    const decimal=v=>{
+      const [whole,fraction=""]=v.split(/[.,]/);
+      return Number(whole)*100+Number(fraction.padEnd(2,"0"));
+    };
+    const error=(input,message)=>{
+      input.setAttribute("aria-invalid","true");input.focus();status.textContent=message;return null;
+    };
+    const getCriteria=()=>{
+      const kind=controls.get("kind"),order=controls.get("order");
+      if(!Object.hasOwn(publicOptionOperations,operation.value))return error(operation,"Выберите вид сделки.");
+      if(kind.value&&!Object.hasOwn(publicOptionKinds,kind.value))return error(kind,"Проверьте тип объекта.");
+      if(!Object.hasOwn(publicOptionOrders,order.value))return error(order,"Проверьте сортировку.");
+      const criteria={operation:operation.value,kind:kind.value||null,order:order.value};
+      for(const [name,caption,category] of filters){
+        const input=controls.get(name),raw=input.value.trim();
+        if(!raw){criteria[name]=null;continue;}
+        const parsed=category==="rooms"?
+          (/^[0-9]{1,2}$/.test(raw)?Number(raw):NaN):
+          (/^[0-9]{1,12}(?:[.,][0-9]{1,2})?$/.test(raw)?decimal(raw):NaN);
+        if(!inRange(parsed,category))return error(input,caption+": "+(category==="rooms"?"введите целое число от 0 до 30.":
+          category==="area"?"введите число от 0,01 до 9 999 999,99 м².":"введите число от 0 до 999 999 999 999,99 ₽."));
+        criteria[name]=parsed;
+      }
+      for(const offset of [0,2,4]){
+        const [min]=filters[offset],[max,caption]=filters[offset+1];
+        if(criteria[min]!==null&&criteria[max]!==null&&criteria[min]>criteria[max])
+          return error(controls.get(max),caption+": верхняя граница меньше нижней.");
+      }
+      return criteria;
+    };
+    const exactKeys=(obj,keys)=>obj&&typeof obj==="object"&&!Array.isArray(obj)&&
+      Object.keys(obj).length===keys.length&&keys.every(key=>Object.hasOwn(obj,key));
+    const valueFits=(v,category,min,max)=>v===null?min===null&&max===null:
+      inRange(v,category)&&(min===null||v>=min)&&(max===null||v<=max);
+    const valid=(data,c)=>{
+      if(!exactKeys(data,["options"])||!Array.isArray(data.options)||data.options.length>12)return false;
+      const good=data.options.every(o=>exactKeys(o,publicOptionFields)&&typeof o.id==="string"&&publicOptionUuid.test(o.id)&&
+        o.operation===c.operation&&Object.hasOwn(publicOptionKinds,o.kind)&&(c.kind===null||o.kind===c.kind)&&
+        valueFits(o.price_kop,"price",c.min_price_kop,c.max_price_kop)&&
+        valueFits(o.area_m2_x100,"area",c.min_area_m2_x100,c.max_area_m2_x100)&&
+        valueFits(o.rooms,"rooms",c.min_rooms,c.max_rooms));
+      return good&&new Set(data.options.map(o=>o.id)).size===data.options.length;
+    };
+    const integer=new Intl.NumberFormat("ru-RU"),minor=(value,always=false)=>{
+      const fraction=value%100;
+      return integer.format(Math.floor(value/100))+(fraction||always?","+String(fraction).padStart(2,"0"):"");
+    };
+    function display(options){
+      if(!options.length){status.textContent="Нет опубликованных объектов по этим условиям.";return;}
+      status.textContent="Показано: "+options.length+(options.length===12?" (не более 12). Уточните условия для более узкого поиска.":".");
+      const list=node("ol");
+      for(const o of options){
+        const row=node("li"),heading=node("strong",publicOptionKinds[o.kind]+" · "+publicOptionOperations[o.operation]);
+        const summary=node("p",[
+          o.price_kop===null?"Цена не указана":minor(o.price_kop,true)+" ₽",
+          o.area_m2_x100===null?"Площадь не указана":minor(o.area_m2_x100)+" м²",
+          o.rooms===null?"Комнаты не указаны":o.rooms===0?"Студия":"Комнат: "+o.rooms
+        ].join(" · "));
+        const code=node("p","Код объекта: ");code.append(node("code",o.id));
+        row.append(heading,summary,code);list.append(row);
+      }
+      results.append(list,node("p","Это состояние каталога на момент поиска. Перед предложением клиенту обновите результаты."));
+    }
+    form.addEventListener("input",()=>{
+      for(const input of controls.values())input.removeAttribute("aria-invalid");
+      if(!denied)clear("Условия изменились. Выполните поиск снова.");
+    });
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!current())return dispose();
+      if(denied)return;
+      clear();
+      for(const input of controls.values())input.removeAttribute("aria-invalid");
+      const criteria=getCriteria();if(!criteria)return;
+      const turn=serial,own=new AbortController();request=own;
+      const timeout=setTimeout(()=>own.abort(),8000);
+      submit.disabled=true;results.setAttribute("aria-busy","true");status.textContent="Проверяю заявку и ищу объекты…";
+      try{
+        const data=await api("application_public_property_options",{id:item.id,criteria},own.signal);
+        if(!current())return dispose();
+        if(serial!==turn)return;
+        if(own.signal.aborted||!valid(data,criteria))throw Error("Invalid property options");
+        display(data.options);submit.textContent="Обновить поиск";
+        expiry=setTimeout(()=>{
+          if(serial!==turn)return;
+          if(!current())return dispose();
+          clear("Результаты устарели. Обновите поиск.");
+        },20000);
+      }catch(err){
+        if(!current())return dispose();
+        if(serial!==turn)return;
+        if([403,404].includes(err.status)){
+          denied=true;clear("Подбор недоступен. Обновите заявки и проверьте статус и назначение.");close.focus();
+        }else clear(err.status===400?"Проверьте условия поиска.":"Не удалось получить актуальные результаты. Повторите поиск.");
+      }finally{
+        clearTimeout(timeout);
+        if(request===own){request=undefined;submit.disabled=denied;results.removeAttribute("aria-busy");}
+      }
+    };
+  };
+  actions.append(opener);
+}
 function addPropertyPhotos(article,item){
   if(staffRole!=="owner"||!document.querySelector("main[data-managed-photos]")||
      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(item.id))return;
@@ -2234,6 +2449,7 @@ function renderApplicationCardControls(article,item,now){
   fields.setAttribute("aria-label","Параметры заявки");
   addApplicationContact(article,item,actions,now);
   addFirstContactPreparation(article,item,actions);
+  addPublicPropertyOptions(article,item,actions);
   addViewingControl(actions,item);
   addPropertyDraftControl(actions,item);
   addDealControl(actions,item);
@@ -2265,7 +2481,7 @@ function renderApplicationCardControls(article,item,now){
     article.append(secondary);
   }
 }
-function render(){closeFirstContactPreparation?.();$("taskform").hidden=true;$("search").hidden=false;const action=mode;if(action==="tasks"||action==="merges"||action==="finance"||action==="documents"||action==="staff")return;const contactView=action==="apps"&&appScope==="contact",now=Date.now(),contactBuckets=new Map();
+function render(){closeFirstContactPreparation?.();closePublicPropertyOptions?.();$("taskform").hidden=true;$("search").hidden=false;const action=mode;if(action==="tasks"||action==="merges"||action==="finance"||action==="documents"||action==="staff")return;const contactView=action==="apps"&&appScope==="contact",now=Date.now(),contactBuckets=new Map();
 if(contactView)for(const item of items)contactBuckets.set(item,contactDeadlineBucket(item,now));
 const data=items.filter(x=>(!contactView||contactDeadlineFilter==="all"||contactBuckets.get(x)===contactDeadlineFilter)&&
   JSON.stringify(x).toLowerCase().includes($("search").value.toLowerCase())&&(action!=="apps"||!$("filter").value||x.status===$("filter").value));$("filter").hidden=action!=="apps";$("stats").replaceChildren();if(action==="apps"&&!contactView){for(const [label,n] of [["Всего в списке",items.length],["Новые",items.filter(x=>x.status==="Новая").length],["Активные",items.filter(x=>["В работе","Ожидаем документы","Назначена встреча"].includes(x.status)).length],["Завершённые",items.filter(x=>x.status==="Завершена").length]]){const d=document.createElement("div"),b=document.createElement("strong");b.textContent=n;d.append(b,label);$("stats").append(d)}}for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id===action)$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}$("heading").textContent=action==="apps"?"Заявки":action==="properties"?"Недвижимость":"Клиенты";$("rows").replaceChildren();if(action==="apps")$("rows").append(applicationListToolbar(contactBuckets));else if(staffRole==="owner"&&intakeTrash[action])$("rows").append(intakeTrashButton(action));if(action==="properties"){const add=document.createElement("button");add.textContent="Добавить объект";add.onclick=()=>editor("property_add",{});$("rows").append(add);const trash=document.createElement("button");trash.textContent="Корзина недвижимости";trash.onclick=async()=>{trash.disabled=true;try{const records=await api("property_trash_list");if(!trash.isConnected||!token)return;const d=document.createElement("dialog"),h=document.createElement("h2");h.textContent="Корзина недвижимости";d.append(h);if(!records.length)d.append("Корзина пуста");for(const x of records){const p=document.createElement("p");p.textContent=x.title+" · "+x.address+" · Удалено "+new Date(x.deleted_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"});const b=document.createElement("button");b.textContent="Восстановить";b.onclick=async()=>{b.disabled=true;try{await api("property_restore",{id:x.id});if(d.open)d.close();if(token&&mode==="properties")await load("properties")}catch(e){if(d.open)msg.textContent=e.message;b.disabled=false}};d.append(p,b)}const msg=document.createElement("p");msg.setAttribute("role","status");const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(msg,close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(trash.isConnected&&token)$("message").textContent=e.message}finally{trash.disabled=false}};$("rows").append(trash)}if(!data.length&&!(contactView&&contactQueueDenied)){const empty=document.createElement("p");empty.textContent="Нет записей по выбранным условиям.";$("rows").append(empty)}for(const item of data){const a=document.createElement("article");const p=document.createElement("p");if(action==="apps"){a.append(...applicationCardHeader(item.service,item.status));p.className="application-card-details";p.textContent=item.details??"";}else p.textContent=action==="properties"?[item.title,item.address,item.price_rub==null?"Цена не указана":Number(item.price_rub).toLocaleString("ru-RU")+" ₽",item.status].join("\n"):[item.full_name,item.phone,item.phone_secondary,item.notes].filter(Boolean).join("\n");a.append(p);if(action==="clients"&&item.id){const detail=document.createElement("button");detail.textContent="Открыть карточку";detail.onclick=async()=>{detail.disabled=true;try{const data=await api("client_detail",{id:item.id});if(!a.isConnected||!token)return;const d=document.createElement("dialog");const h=document.createElement("h2");h.textContent="Единая карточка клиента";d.append(h);for(const [label,records,format] of [["Контакты",data.clients,x=>[x.full_name,x.phone,x.phone_secondary,x.notes]],["Заявки",data.applications,x=>[x.service,x.status,x.details]],["Недвижимость",data.properties,x=>[x.title,x.address,x.status,x.price_rub==null?"":Number(x.price_rub).toLocaleString("ru-RU")+" ₽"]]]){const title=document.createElement("h3");title.textContent=label+" ("+records.length+")";d.append(title);for(const x of records){const p=document.createElement("p");p.textContent=format(x).filter(Boolean).join(" · ");d.append(p)}}const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message}finally{detail.disabled=false}};a.append(detail);const edit=document.createElement("button");edit.textContent="Редактировать";edit.onclick=()=>editor("client_edit",item);a.append(edit);const dup=document.createElement("button");dup.textContent="Проверить дубликаты";dup.onclick=async()=>{dup.disabled=true;try{const phones=[item.phone,item.phone_secondary].filter(Boolean);const matches=(await Promise.all(phones.map(phone=>api("client_duplicates",{phone})))).flat();const unique=[...new Map(matches.filter(x=>x.id!==item.id).map(x=>[x.id,x])).values()];if(!a.isConnected||!token)return;const old=a.querySelector(".duplicate-results");if(old)old.remove();const result=document.createElement("section");result.className="duplicate-results";const title=document.createElement("strong");title.textContent=unique.length?"Возможные дубликаты: "+unique.length:"Совпадений не найдено";result.append(title);for(const x of unique){const p=document.createElement("p");p.textContent=[x.full_name,x.phone,x.phone_secondary].filter(Boolean).join(" · ");result.append(p);const merge=document.createElement("button");merge.textContent="Связать с текущей карточкой";merge.onclick=async()=>{if(!confirm("Связать "+x.full_name+" с "+item.full_name+"? Исходные записи сохранятся."))return;merge.disabled=true;try{await api("client_merge",{source_id:x.id,target_id:item.id});await load("clients")}catch(e){$("message").textContent=e.message;merge.disabled=false}};result.append(merge)}a.append(result)}catch(e){if(a.isConnected&&token)$("message").textContent=e.message}finally{dup.disabled=false}};a.append(dup);if(staffRole==="owner")a.append(clientPortalButton(item,a))}if(action==="properties"){const edit=document.createElement("button");edit.textContent="Редактировать";edit.onclick=()=>editor("property_edit",item);a.append(edit);addPropertyPublication(a,item);addPropertyPhotos(a,item);const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить объект в корзину на 30 дней?"))return;del.disabled=true;try{await api("property_delete",{id:item.id});if(a.isConnected&&token)await load("properties")}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del)}if(action==="clients"&&item.phone){const phone=String(item.phone).replace(/[^+0-9]/g,"");if(/^\+?\d{7,15}$/.test(phone)){const link=document.createElement("a");link.href="tel:"+phone;link.textContent="Позвонить";a.append(link)}}if(action==="apps")renderApplicationCardControls(a,item,now);
