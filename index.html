@@ -181,6 +181,9 @@ main{max-width:1280px}
 .first-agency-task-desk button[aria-pressed="true"]{
   background:var(--crm-green);color:var(--crm-paper);border-color:var(--crm-green)
 }
+@media(max-width:360px){
+  .first-agency-task-desk nav{display:grid;grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:600px){
   .crm-masthead{margin-block:4px 14px}
   .crm-mark{width:46px;height:46px;border-radius:13px}
