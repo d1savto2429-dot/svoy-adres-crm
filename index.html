@@ -175,8 +175,9 @@ main{max-width:1280px}
 .public-property-options h2{margin:0 0 8px}
 .public-property-options p{line-height:1.4}
 .public-property-options form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.public-option-field{min-width:0}
 .public-property-options label{font-weight:600;min-width:0}
-.public-property-options label:nth-child(-n+3),.public-option-actions{grid-column:1/-1}
+.public-option-field:nth-child(-n+3),.public-option-actions{grid-column:1/-1}
 .public-property-options input,.public-property-options select{
   box-sizing:border-box;width:100%;min-height:44px;margin:4px 0 0;
   color:var(--crm-ink);background:var(--crm-paper);border:1px solid #afc7bc;border-radius:8px
@@ -1922,8 +1923,9 @@ function addPublicPropertyOptions(article,item,actions){
     results.className="public-option-results";buttons.className="public-option-actions";
     submit.type="submit";close.type="button";
     function field(name,caption,values,empty,category){
-      const label=node("label",caption),input=node(values?"select":"input");
-      input.name=name;
+      const group=node("div"),label=node("label",caption),input=node(values?"select":"input");
+      group.className="public-option-field";
+      input.id="public-property-options-"+name;label.htmlFor=input.id;input.name=name;
       if(values){
         if(empty)input.append(new Option(empty,""));
         for(const [v,t] of Object.entries(values))input.append(new Option(t,v));
@@ -1931,7 +1933,7 @@ function addPublicPropertyOptions(article,item,actions){
         input.inputMode=category==="rooms"?"numeric":"decimal";
         input.maxLength=category==="price"?15:category==="area"?10:2;
       }
-      controls.set(name,input);label.append(input);form.append(label);return input;
+      controls.set(name,input);group.append(label,input);form.append(group);return input;
     }
     const operation=field("operation","Вид сделки",publicOptionOperations,"Выберите вид сделки");operation.required=true;
     field("kind","Тип объекта",publicOptionKinds,"Любой тип");
