@@ -168,6 +168,19 @@ main{max-width:1280px}
 .application-card-fields:empty{display:none}
 .application-card-fields .application-card-field select{border-color:#afc7bc}
 .application-card-secondary{margin-block-start:2px}
+#stats>.first-agency-task-desk{
+  grid-column:1/-1;min-width:0;margin:0;padding:14px;border:1px solid var(--crm-line);
+  border-radius:12px;background:#f3f8f5
+}
+.first-agency-task-desk h3,.first-agency-task-desk p{margin:0 0 8px}
+.first-agency-task-desk nav{gap:6px}
+.first-agency-task-desk button{
+  box-sizing:border-box;min-height:44px;min-width:0;max-width:100%;margin:0;padding:8px 12px;
+  white-space:normal;overflow-wrap:anywhere;background:var(--crm-paper);color:var(--crm-green);border:1px solid var(--crm-line)
+}
+.first-agency-task-desk button[aria-pressed="true"]{
+  background:var(--crm-green);color:var(--crm-paper);border-color:var(--crm-green)
+}
 @media(max-width:600px){
   .crm-masthead{margin-block:4px 14px}
   .crm-mark{width:46px;height:46px;border-radius:13px}
@@ -192,13 +205,13 @@ main{max-width:1280px}
 </style><main><header class="crm-masthead"><span class="crm-mark" aria-hidden="true"><svg viewBox="0 0 28 28" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.5 14 4l11 9.5M6.5 11v13h15V11M11 24v-8h6v8"/></svg></span><div><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small></div></header><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav class="crm-navigation" aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><div class="crm-list-controls"><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select></div><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
-let contactDeadlineFilter="all",contactQueueDenied=false;
+let contactDeadlineFilter="all",contactQueueDenied=false,calendarDeskFilter="all";
 function closeSession(message=""){
   pendingDeals.clear();pendingPropertyDrafts.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
   token="";staffRole="";staffTelegramId=null;staffUserId=null;items=[];appScope="all";mode="apps";
-  contactDeadlineFilter="all";contactQueueDenied=false;
+  contactDeadlineFilter="all";contactQueueDenied=false;calendarDeskFilter="all";
   for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
   $("rows").replaceChildren();$("stats").replaceChildren();$("taskapp").replaceChildren();$("taskform").reset();
   $("heading").textContent="";$("search").value="";$("filter").value="";$("password").value="";
@@ -247,7 +260,7 @@ if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{s
     if(!Array.isArray(data))throw Error("Не удалось обновить список.");
     if(action!=="apps"||scope!=="contact"||mode!=="apps"||appScope!=="contact")contactDeadlineFilter="all";
     contactQueueDenied=false;
-    items=data;mode=action;if(action==="apps")appScope=scope;
+    items=data;mode=action;calendarDeskFilter="all";if(action==="apps")appScope=scope;
     $("search").value="";$("filter").value="";render();return true;
   }catch(e){
     if(version!==requestVersion||session!==token||!token)return false;
@@ -2298,15 +2311,112 @@ function addClientMeetingControl(article,task){
   };
   article.append(button);
 }
-async function calendar(){const version=++requestVersion;try{const [tasks,apps]=await Promise.all([api("tasks"),api("apps")]);if(version!==requestVersion||!token)return;mode="tasks";for(const id of ["apps","clients","properties","merges","finance","documents","staff"])$(id).removeAttribute("aria-current");$("calendar").setAttribute("aria-current","page");$("heading").textContent="Календарь и задачи";$("stats").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=false;$("taskapp").replaceChildren(new Option("Без заявки",""));for(const a of apps)$("taskapp").append(new Option(a.service+" — "+a.status,a.id));$("rows").replaceChildren();const trash=document.createElement("button");trash.textContent="Корзина задач";trash.onclick=async()=>{trash.disabled=true;try{const records=await api("task_trash_list");if(!trash.isConnected||!token)return;const d=document.createElement("dialog"),h=document.createElement("h2"),msg=document.createElement("p");h.textContent="Корзина задач";d.append(h);if(!records.length)d.append("Корзина пуста");for(const t of records){const p=document.createElement("p"),b=document.createElement("button");p.textContent=t.title+" · Удалено "+new Date(t.deleted_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"});b.textContent="Восстановить";b.onclick=async()=>{b.disabled=true;try{await api("task_restore",{id:t.id});if(d.open)d.close();if(token&&mode==="tasks")await calendar()}catch(e){msg.textContent=e.message;b.disabled=false}};d.append(p,b)}const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(msg,close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(trash.isConnected&&token)$("message").textContent=e.message}finally{trash.disabled=false}};$("rows").append(trash);for(const t of tasks){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[t.title,t.private?"Личная задача":"Общая задача",({daily:"Ежедневно",weekly:"Еженедельно",monthly:"Ежемесячно"})[t.recurrence],t.reminder_minutes==null?"":t.reminder_minutes===0?"Напоминание в момент задачи":"Напоминание за "+t.reminder_minutes+" мин",new Date(t.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),t.location,t.applications?.property?.title,t.applications?.service,t.viewing_cancelled_at?"Показ отменён":t.completed_at?"Выполнено":Date.parse(t.due_at)<Date.now()?"Просрочено":"Запланировано"].filter(Boolean).join("\n");a.append(p);addClientMeetingControl(a,t);
-if(t.viewing_cancelled_at||t.property_viewing&&(!t.completed_at&&Date.parse(t.due_at)>=Date.now()||
+const calendarDeskDay=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Novosibirsk",year:"numeric",month:"2-digit",day:"2-digit"});
+function calendarDeskAvailable(){
+  return sessionWatch&&!!token&&["owner","partner"].includes(staffRole);
+}
+function calendarDeskBucket(task,now){
+  const mine=staffRole==="owner"||staffUserId!=null&&task.author_id===staffUserId||
+    staffTelegramId!=null&&task.applications?.assigned_telegram_id!=null&&
+    String(task.applications.assigned_telegram_id)===String(staffTelegramId);
+  if(!mine||task.completed_at||task.viewing_cancelled_at)return "";
+  const raw=task.due_at;
+  if(typeof raw!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw))return "";
+  const due=Date.parse(raw);
+  return !Number.isFinite(due)?"":due<now?"overdue":
+    calendarDeskDay.format(due)===calendarDeskDay.format(now)?"today":"";
+}
+function renderCalendarTasks(tasks,calendarIsCurrent,focus=""){
+  const target=$("rows"),summary=$("stats"),now=Date.now();
+  target.replaceChildren();summary.replaceChildren();
+  let visible=tasks;
+  if(calendarDeskAvailable()){
+    const section=document.createElement("section"),heading=document.createElement("h3"),
+      hint=document.createElement("p"),nav=document.createElement("nav"),refresh=document.createElement("button");
+    section.className="first-agency-task-desk";
+    heading.id="first-agency-task-desk-heading";
+    heading.textContent="Рабочий день";
+    section.setAttribute("aria-labelledby",heading.id);
+    heading.tabIndex=-1;
+    hint.textContent=(staffRole==="owner"?"Открытые задачи и встречи":"Открытые задачи и встречи, созданные вами или по назначенным вам заявкам")+
+      " среди "+tasks.length+" загруженных записей (до 500). Время Новосибирска.";
+    nav.setAttribute("aria-label","Сроки задач");
+    const buckets=new Map(),counts={overdue:0,today:0};
+    for(const task of tasks){
+      const bucket=calendarDeskBucket(task,now);
+      buckets.set(task,bucket);
+      if(bucket)counts[bucket]++;
+    }
+    if(calendarDeskFilter!=="all")visible=tasks.filter(task=>buckets.get(task)===calendarDeskFilter);
+    for(const [key,label] of [["all","Весь загруженный календарь"],["overdue","Просрочено: "+counts.overdue],
+      ["today","До конца сегодня: "+counts.today]]){
+      const b=document.createElement("button");b.type="button";b.textContent=label;
+      b.id="first-agency-task-desk-"+key;
+      b.setAttribute("aria-pressed",String(calendarDeskFilter===key));
+      b.onclick=()=>{
+        if(!b.isConnected||!calendarIsCurrent())return;
+        calendarDeskFilter=key;renderCalendarTasks(tasks,calendarIsCurrent,b.id);
+      };
+      nav.append(b);
+    }
+    refresh.type="button";refresh.textContent="Обновить календарь";
+    refresh.onclick=()=>{if(refresh.isConnected&&token&&mode==="tasks")void calendar(heading.id);};
+    nav.append(refresh);section.append(heading,hint,nav);summary.append(section);
+  }
+  const trash=document.createElement("button");trash.textContent="Корзина задач";trash.onclick=async()=>{trash.disabled=true;try{const records=await api("task_trash_list");if(!trash.isConnected||!token)return;const d=document.createElement("dialog"),h=document.createElement("h2"),msg=document.createElement("p");h.textContent="Корзина задач";d.append(h);if(!records.length)d.append("Корзина пуста");for(const t of records){const p=document.createElement("p"),b=document.createElement("button");p.textContent=t.title+" · Удалено "+new Date(t.deleted_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"});b.textContent="Восстановить";b.onclick=async()=>{b.disabled=true;try{await api("task_restore",{id:t.id});if(d.open)d.close();if(token&&mode==="tasks")await calendar()}catch(e){msg.textContent=e.message;b.disabled=false}};d.append(p,b)}const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(msg,close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(trash.isConnected&&token)$("message").textContent=e.message}finally{trash.disabled=false}};
+  target.append(trash);
+  if(!visible.length){
+    const empty=document.createElement("p");
+    empty.textContent=calendarDeskFilter==="all"?"Задач пока нет.":"Нет задач и встреч по выбранному сроку.";
+    target.append(empty);
+  }
+for(const t of visible){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[t.title,t.private?"Личная задача":"Общая задача",({daily:"Ежедневно",weekly:"Еженедельно",monthly:"Ежемесячно"})[t.recurrence],t.reminder_minutes==null?"":t.reminder_minutes===0?"Напоминание в момент задачи":"Напоминание за "+t.reminder_minutes+" мин",new Date(t.due_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"}),t.location,t.applications?.property?.title,t.applications?.service,t.viewing_cancelled_at?"Показ отменён":t.completed_at?"Выполнено":Date.parse(t.due_at)<now?"Просрочено":"Запланировано"].filter(Boolean).join("\n");a.append(p);addClientMeetingControl(a,t);
+if(t.viewing_cancelled_at||t.property_viewing&&(!t.completed_at&&Date.parse(t.due_at)>=now||
    staffRole!=="owner"&&(staffTelegramId==null||String(staffTelegramId)!==String(t.applications?.assigned_telegram_id)))){
   if(!t.completed_at&&(staffRole==="owner"||staffTelegramId!=null&&String(staffTelegramId)===String(t.applications?.assigned_telegram_id))){
     const hint=document.createElement("small");hint.textContent="Отменить показ можно в разделе «Заявки».";a.append(hint);
   }
   $("rows").append(a);continue;
 }
-if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});await calendar()}catch(e){$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&token)await calendar()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}$("message").textContent=""}catch(e){$("message").textContent=e.message}}$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
+if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});if(a.isConnected&&calendarIsCurrent())await calendar()}catch(e){if(a.isConnected&&calendarIsCurrent())$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&calendarIsCurrent())await calendar()}catch(e){if(a.isConnected&&calendarIsCurrent())$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}
+  if(focus)$(focus)?.focus();
+}
+async function calendar(focus=""){
+  if(!token)return;
+  if(typeof focus!=="string")focus="";
+  if(mode!=="tasks")calendarDeskFilter="all";
+  const version=++requestVersion,session=token;
+  const active=()=>!!token&&token===session&&mode==="tasks";
+  const current=()=>version===requestVersion&&active();
+  mode="tasks";
+  for(const id of ["apps","clients","properties","merges","finance","documents","staff"])$(id).removeAttribute("aria-current");
+  $("calendar").setAttribute("aria-current","page");
+  $("heading").textContent="Календарь и задачи";
+  $("stats").replaceChildren();$("rows").replaceChildren();$("taskapp").replaceChildren();
+  $("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;
+  $("message").textContent="Обновляем календарь…";
+  try{
+    const [tasks,apps]=await Promise.all([api("tasks"),api("apps")]);
+    if(!current())return;
+    if(!Array.isArray(tasks)||tasks.length>500||tasks.some(x=>!x||typeof x!=="object"||Array.isArray(x))||!Array.isArray(apps))
+      throw Error("Не удалось обновить календарь.");
+    $("taskapp").replaceChildren(new Option("Без заявки",""));
+    for(const a of apps)$("taskapp").append(new Option(a.service+" — "+a.status,a.id));
+    $("taskform").hidden=false;renderCalendarTasks(tasks,current,focus);
+    $("message").textContent="";
+  }catch(error){
+    if(!current())return;
+    $("rows").replaceChildren();$("stats").replaceChildren();$("taskapp").replaceChildren();$("taskform").hidden=true;
+    $("message").textContent=error.status===403?"Нет доступа к календарю.":error.status===404?"Календарь недоступен.":
+      "Не удалось обновить календарь. Повторите попытку.";
+    const retry=document.createElement("button");
+    retry.type="button";retry.textContent="Обновить календарь";
+    retry.onclick=()=>{if(retry.isConnected&&active())void calendar(focus);};
+    $("rows").append(retry);
+    if(focus)retry.focus();
+  }
+}
+$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
 function initAgencyIntake(){
   const partnerMode=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-partner-finance");
   const defaultSection=partnerMode?"finance":"applications";
