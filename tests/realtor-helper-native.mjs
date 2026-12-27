@@ -69,13 +69,48 @@ async function website(t,options={}){
     if(new URL(route.request().url()).origin!==base){overflow.push(route.request().url());return route.abort();}
     return route.continue();
   });
-  t.after(async()=>{
+  let cleaned=false;
+  const dispose=async()=>{
+    if(cleaned)return;
+    cleaned=true;
     await context.close();server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));
     assert.deepEqual(unexpected,[],"preview must not use any write or unexpected API action");
     assert.deepEqual(overflow,[],"preview must not contact anything outside the fixture");
-  });
+  };
+  t.after(dispose);
   const page=await context.newPage();
+  const responses=new Map(),actionOf=response=>{
+    const req=response.request();
+    if(req.method()!=="POST"||new URL(req.url()).pathname!=="/crm-api")return;
+    return req.postDataJSON()?.action;
+  };
+  page.on("response",response=>{
+    const action=actionOf(response);
+    if(!action)return;
+    const list=responses.get(action)??[];
+    list.push(response);responses.set(action,list);
+  });
+  const responded=async(action,n=1)=>{
+    while((responses.get(action)?.length??0)<n)
+      await page.waitForResponse(res=>actionOf(res)===action);
+    // 404 bodies are deliberately not consumed by api(). Chromium can keep
+    // their transport open even after the app has handled the refusal.
+    // Assert the exact response headers, then wait for the relevant UI state.
+    return responses.get(action)[n-1];
+  };
+  const capabilityDisabled=async(status,number=1)=>{
+    const response=await responded(CAP,number);
+    assert.equal(response.status(),status);
+    // A response event is earlier than response.json() and its finally handler.
+    // Observe the existing UI state change before asserting absence of a button.
+    await page.waitForFunction(()=>firstAgencyHelperSession?.state==="disabled",undefined,{polling:100});
+  };
+  const rendered=()=>page.waitForFunction(n=>document.querySelectorAll(".application-card").length===n,rows.length);
+  const noCapability=async()=>{
+    await rendered();
+    assert.equal(await page.evaluate(()=>firstAgencyHelperSession===null),true);
+  };
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   t.after(()=>assert.deepEqual(errors,[]));
   await page.goto(base);
@@ -84,30 +119,35 @@ async function website(t,options={}){
     await page.locator("#password").fill("fixture-only");
     await page.getByRole("button",{name:"Войти",exact:true}).click();
     await page.getByRole("heading",{name:"Купить недвижимость",exact:true}).waitFor();
+    await rendered();
   };
   const button=card=>page.locator(".application-card").filter({has:page.getByRole("heading",{name:card,exact:true})})
     .getByRole("button",{name:"Помощник риелтора",exact:true});
   const dialog=page.getByRole("dialog",{name:"Помощник риелтора"});
   const matched=action=>seen.filter(e=>e.request.action===action);
   await login();
-  return {page,button,dialog,matched,login,setCapability:value=>{capability=value;},setPlan:value=>{plan=value;}};
+  return {page,button,dialog,matched,login,responded,capabilityDisabled,noCapability,rendered,dispose,setCapability:value=>{capability=value;},setPlan:value=>{plan=value;}};
 }
 
 test("preview is off by default; missing flag, unexpected host and tenant build cannot probe or show it",async t=>{
   for(const options of [{marker:false},{hostname:"localhost"}]){
     const w=await website(t,options);
-    await w.page.waitForLoadState("networkidle");
+    await w.noCapability();
     assert.equal(await w.page.locator(".realtor-helper-trigger").count(),0);
     assert.equal(w.matched(CAP).length,0);
     assert.equal(w.matched(HELP).length,0);
+    await w.dispose();
   }
   const tenant=await website(t,{marker:false});
   await tenant.page.locator("main").evaluate(main=>{
     main.setAttribute("data-first-agency-realtor-helper","1");
     main.setAttribute("data-tenant-intake","1");
   });
+  const oldRow=await tenant.page.locator(".application-card").first().elementHandle();
   await tenant.page.locator("#apps").click();
-  await tenant.page.waitForLoadState("networkidle");
+  await tenant.responded("apps",2);
+  await tenant.page.waitForFunction(node=>!node.isConnected,oldRow);
+  await tenant.noCapability();
   assert.equal(tenant.matched(CAP).length,0);
   assert.equal(await tenant.page.locator(".realtor-helper-trigger").count(),0);
 });
@@ -115,11 +155,12 @@ test("preview is off by default; missing flag, unexpected host and tenant build 
 test("capability refusal or malformed response never exposes the trigger",async t=>{
   for(const response of [[404,{error:"raw-server-marker"}],[200,{enabled:true,other:"bad"}],[200,{enabled:1}]]){
     const w=await website(t,{capability:()=>response});
-    await w.page.waitForLoadState("networkidle");
+    await w.capabilityDisabled(response[0]);
     assert.deepEqual(w.matched(CAP),[{request:{action:CAP},auth:"Bearer "+TOKEN}]);
     assert.equal(await w.page.locator(".realtor-helper-trigger").count(),0);
     assert.equal(w.matched(HELP).length,0);
     assert.doesNotMatch(await w.page.locator("body").innerText(),/raw-server-marker/);
+    await w.dispose();
   }
 });
 
@@ -156,9 +197,10 @@ test("assigned partner only; unlinked partner and other roles cannot probe or op
   assert.equal(w.matched(HELP)[0].request.id,ID);
   for(const options of [{role:"partner",telegramId:null},{role:"viewer"}]){
     const v=await website(t,options);
-    await v.page.waitForLoadState("networkidle");
+    await v.noCapability();
     assert.equal(v.matched(CAP).length,0);
     assert.equal(await v.page.locator(".realtor-helper-trigger").count(),0);
+    await v.dispose();
   }
 });
 
@@ -221,7 +263,7 @@ test("404 conceals data and a 401 clears all preview state across login",async t
   await w.dialog.waitFor({state:"detached"});
   w.setCapability(()=>[404,{error:"disabled"}]);
   await w.login();
-  await w.page.waitForLoadState("networkidle");
+  await w.capabilityDisabled(404,2);
   assert.equal(w.matched(CAP).length,2);
   assert.equal(await w.page.locator(".realtor-helper-trigger").count(),0);
 });
