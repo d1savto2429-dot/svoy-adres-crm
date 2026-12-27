@@ -271,3 +271,8 @@
 ### 27.12.2026 · 08:00 НСК — очередь запросов по персональным данным
 
 - [Owner UI](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/7877db0c3b5a93fa330e3a82f462a36b64751847) PR23 merge 0d8706affef421de9f3a0058de874e377f216113. index.html c721e12981b3e05d7fd95fab2ad0bb6814fff036, только парный local opt-in, minimal receipt, explicit review confirmation, same request on lost response, session/role revoke. No deletion/consent change/external delivery. [Сервер](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/09a171e7eda6b2ec976a99a924c08b6e1045c8db) native24 no skips, CRM91/91; общий native145, backend286/2 optional skips, Python119. В V9 preview не включён. [V9 полная приёмка](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/0bfe14d615140f78c3224f33f505a439f6df33e0) 49+23. Рабочая Pages не изменялась. 
+
+
+### 27.12.2026 · 09:00 НСК — ручной подбор по опубликованным объектам
+
+- [CRM](https://github.com/d1savto2429-dot/svoy-adres-crm/commit/d65c0c4a4c5220cce7e6e5fd9228835f962d083a) PR24 merge7ea6c18ee0a90168c723edbec13aa7e7d482d17b, HTML39a04d97741fe31ac6b9a86b494a2ffdbf44de69. Парный local opt-in, реальный ограниченный подбор, владелец/активный назначенный сотрудник, точные критерии и упорядоченные текущие опубликованные карточки, capped list и no-result. Без внешней модели, контактов, записи или отправки. [Сервер и границы](https://github.com/d1savto2429-dot/svoy-adres-bot/commit/8cdf00a438183c64fb48ff70a2ef21d166922479), 24 native, 91 CRM, 3 focused. Общий 149 native, 291 backend/2 optional skips, 119 Python. Clean CRM V10 остаётся предыдущей bd139f..., preview не включён. Рабочая Pages не изменялась.
