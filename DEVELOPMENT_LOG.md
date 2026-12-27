@@ -371,3 +371,8 @@ PR146–148 bot: воспроизводимый операторский ком�
 ## 2026-12-28 00:00 NSK — помощник риелтора preview
 
 PR28 merge d08c68c63d1fcee309e71aa96f555b0af628a178, HTML65b860ff7b135783932ff80258282ec6533d8942. Подтверждаемая capability, только paired local first agency, владелец/назначенный партнёр, вопросы, следующий шаг, черновик фразы; правила, не ИИ; ничего не записывает и не отправляет. 8/8 браузер финальный root SHA adf2d0670a37c5b1aff612c85ee73b6c6ac62a5fdb8b7adff6166ab387754f38 после корректировки ожидания response, старые 91/91 agent. Bot PR150 независимо 13+8 native, но пока не единый браузер→БД. V19 и рабочий сервер не изменены. Модель Qwen в отдельном эксперименте не приняла ни одного результата, не подключена.
+
+
+## 2026-12-28 01:00 NSK — сводка владельца и сквозной помощник
+
+CRM PR29 merge0bfbb739f3fc1883d3efb6f0dfd0b68f2e8afdf8, HTML0824c86cc98120f441d20070698c0411dbe3443d. Свежая сводка заявок/просроченного контакта/общих задач/встреч за выбранный период, только owner capability и local preview. Реальный backend 11+7 native отдельно. Финальный Chromium8/8 root SHAabdfe9ac27adf1f4141354004df1f8bffb8e9719e900530431a05aa684c436bb; helper regression8/8 root SHA546d432aae8b7a402a72ebcf1a8fa08fadbcee2949c96e83247bed6d77a6ae39. Legacy91/91 после исправления null trigger при tenant reset, исходные тесты неизменны. PR152 bot: прежняя точная pair helper действительно проходит полную браузер→CRM host→Deno→native DB, 6 новых+8 повторных, root SHA4547f83518f7a076fc8705408432ade7cda4a5d94af258f3bf4cd33430ff4e17. V19 и application production неизменны. Следующее: парная проверка текущих двух preview, без запуска целевого сервера.
