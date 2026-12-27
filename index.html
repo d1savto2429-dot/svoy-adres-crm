@@ -217,6 +217,16 @@ main{max-width:1280px}
   body{background:white}
   #panel{box-shadow:none}
 }
+/* Optional loopback-only realtor helper */
+.realtor-helper-dialog{box-sizing:border-box;inline-size:min(34rem,calc(100vw - 2rem));max-block-size:calc(100dvh - 2rem);overflow:auto;overflow-wrap:anywhere}
+.realtor-helper-dialog h2,.realtor-helper-dialog h3{margin-block:0 .35rem}
+.realtor-helper-dialog h3{margin-block-start:.9rem}
+.realtor-helper-dialog p,.realtor-helper-dialog ul{margin-block:.25rem .5rem;line-height:1.45}
+.realtor-helper-dialog .realtor-helper-note{color:#38534a}
+.realtor-helper-draft{padding:.7rem;border-inline-start:3px solid #1f7655;background:#eef6f1}
+.realtor-helper-controls{display:flex;flex-wrap:wrap;gap:8px;margin-block-start:1rem}
+.realtor-helper-controls button{min-block-size:44px;margin:0}
+@media print{.realtor-helper-dialog,.realtor-helper-trigger{display:none!important}}
 </style><main><header class="crm-masthead"><span class="crm-mark" aria-hidden="true"><svg viewBox="0 0 28 28" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.5 14 4l11 9.5M6.5 11v13h15V11M11 24v-8h6v8"/></svg></span><div><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small></div></header><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav class="crm-navigation" aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button> <button id="first-agency-review" type="button" hidden>Запросы по персональным данным</button></nav><h2 id="heading"></h2><div id="stats"></div><div class="crm-list-controls"><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select></div><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
@@ -229,6 +239,7 @@ function firstPrivacyAvailable(){
     staffRole==="owner"&&!!token;
 }
 function closeSession(message=""){
+  resetFirstAgencyHelper();
   pendingDeals.clear();pendingPropertyDrafts.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
@@ -277,6 +288,7 @@ if(session&&session!==token)throw Error(sessionClosed);
 if(path==="application_property_draft"&&[400,422].includes(r.status))throw Object.assign(Error("Проверьте данные объекта."),{status:r.status});
 if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property","tenant_portal_grant_issue","tenant_portal_grant_revoke"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
+  closeFirstAgencyHelper();
   $("contact-preparation-title")?.closest("dialog")?.close();
   $("first-agency-matching-title")?.closest("dialog")?.close();
   const version=++requestVersion,session=token;
@@ -2498,6 +2510,177 @@ async function staffDirectory(){
   }catch(error){if(version===requestVersion&&token)$("message").textContent=error.message;}
 }
 $("staff").onclick=staffDirectory;
+const firstAgencyHelperLabels={
+  service:{buy:"Покупка",sell:"Продажа",rent:"Снять недвижимость",let:"Сдать недвижимость",
+    mortgage:"Ипотека",family:"Материнский капитал",certificate:"Жилищный сертификат",
+    contract:"Составление договора",consultation:"Консультация",other:"Уточнить услугу"},
+  stage:{new:"Новая",in_progress:"В работе",documents:"Ожидаем документы",meeting:"Назначена встреча"},
+  evidence:{service_recorded:"Услуга указана",property_linked:"Есть связанный объект",
+    first_contact_recorded:"Первый контакт отмечен"},
+  questions:{goal:"Какой результат ожидает клиент?",region:"Какие город или район подходят?",
+    budget:"Какой бюджет или диапазон цен?",timeline:"В какие сроки нужен результат?",
+    property_type:"Какой тип недвижимости нужен?",property_characteristics:"Какие характеристики важны?",
+    funding:"Как планируется оплата: собственные средства, ипотека или другой вариант?",
+    document_goal:"Какой документ нужен и для какой цели?",appointment_time:"Какое время встречи подходит?"},
+  next_action:{clarify_goal:"Уточнить цель обращения",prepare_contact:"Подготовить первый контакт",
+    confirm_criteria:"Проверить и подтвердить критерии",verify_document_list:"Уточнить перечень документов",
+    confirm_meeting:"Сверить время встречи"},
+  draft_code:{introduce_and_clarify:"Здравствуйте! Я из агентства «Свой Адрес». Расскажите, пожалуйста, какая помощь с недвижимостью вам нужна.",
+    confirm_criteria:"Здравствуйте! Давайте сверим, что для вас важно, чтобы дальше предложить подходящие варианты.",
+    clarify_documents:"Здравствуйте! Уточните, пожалуйста, какой документ вам нужно подготовить и для какой цели.",
+    confirm_meeting:"Здравствуйте! Подскажите, пожалуйста, удобно ли вам согласованное время встречи."}
+};
+let firstAgencyHelperSession=null,firstAgencyHelperDismiss=null;
+function firstAgencyHelperPreview(){
+  return !!token&&sessionWatch&&location.hostname==="127.0.0.1"&&
+    !!document.querySelector('main[data-first-agency-realtor-helper="1"]')&&
+    !document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")&&
+    (staffRole==="owner"||staffRole==="partner"&&staffTelegramId!=null);
+}
+function firstAgencyHelperAllowed(item){
+  return firstAgencyHelperPreview()&&mode==="apps"&&item?.deleted_at==null&&
+    typeof item?.id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(item.id)&&
+    Object.values(firstAgencyHelperLabels.stage).includes(item.status)&&
+    (staffRole==="owner"||item.assigned_telegram_id!=null&&String(item.assigned_telegram_id)===String(staffTelegramId));
+}
+function firstAgencyHelperCapability(){
+  if(!firstAgencyHelperPreview())return null;
+  if(firstAgencyHelperSession?.session===token)return firstAgencyHelperSession;
+  const probe=new AbortController();
+  const cap={session:token,state:"pending",probe,waiters:new Map()};
+  firstAgencyHelperSession=cap;
+  const deadline=setTimeout(()=>probe.abort(),4000);
+  void api("first_agency_realtor_helper_capability",undefined,probe.signal).then(data=>{
+    if(firstAgencyHelperSession!==cap||token!==cap.session||!firstAgencyHelperPreview())return;
+    if(!data||Array.isArray(data)||Object.keys(data).join(",")!=="enabled"||data.enabled!==true)return;
+    cap.state="enabled";
+    for(const activate of cap.waiters.values())activate();
+  }).catch(()=>{}).finally(()=>{
+    clearTimeout(deadline);
+    if(cap.state==="pending")cap.state="disabled";
+    cap.waiters.clear();
+  });
+  return cap;
+}
+function closeFirstAgencyHelper(){
+  firstAgencyHelperDismiss?.(false);
+}
+function resetFirstAgencyHelper(){
+  closeFirstAgencyHelper();
+  firstAgencyHelperSession?.probe.abort();
+  firstAgencyHelperSession?.waiters.clear();
+  firstAgencyHelperSession=null;
+}
+window.addEventListener("pagehide",closeFirstAgencyHelper);
+function validateFirstAgencyHelper(data,item){
+  const labels=firstAgencyHelperLabels;
+  const key=(value,group)=>typeof value==="string"&&Object.hasOwn(labels[group],value);
+  const list=(values,group)=>Array.isArray(values)&&values.length<=Object.keys(labels[group]).length&&
+    new Set(values).size===values.length&&values.every(v=>key(v,group));
+  return data!==null&&typeof data==="object"&&!Array.isArray(data)&&
+    Object.keys(data).sort().join(",")==="draft_code,engine,evidence,id,next_action,questions,service,stage"&&
+    data.id===item.id&&data.engine==="rules_v1"&&key(data.service,"service")&&key(data.stage,"stage")&&
+    key(data.next_action,"next_action")&&key(data.draft_code,"draft_code")&&
+    list(data.evidence,"evidence")&&list(data.questions,"questions");
+}
+function addFirstAgencyRealtorHelper(article,item,actions){
+  if(!firstAgencyHelperAllowed(item))return;
+  const cap=firstAgencyHelperCapability();
+  if(!cap||cap.state==="disabled")return;
+  const trigger=document.createElement("button");
+  trigger.type="button";trigger.className="realtor-helper-trigger";trigger.textContent="Помощник риелтора";
+  trigger.setAttribute("aria-haspopup","dialog");
+  trigger.onclick=()=>openFirstAgencyHelper(article,item,trigger,cap);
+  if(cap.state==="enabled")actions.append(trigger);
+  else cap.waiters.set(item.id,()=>{
+    if(!article.isConnected||!firstAgencyHelperAllowed(item))return;
+    if(!actions.isConnected)article.insertBefore(actions,article.querySelector(".application-card-fields"));
+    actions.append(trigger);
+  });
+}
+function openFirstAgencyHelper(article,item,trigger,cap){
+  if(!firstAgencyHelperAllowed(item)||document.hidden||!article.isConnected||
+    firstAgencyHelperSession!==cap||cap.state!=="enabled"||document.querySelector("dialog[open]"))return;
+  const version=requestVersion,session=token,role=staffRole;
+  const dialog=document.createElement("dialog"),title=document.createElement("h2"),
+    hint=document.createElement("p"),status=document.createElement("p"),result=document.createElement("div"),
+    close=document.createElement("button"),retry=document.createElement("button");
+  title.id="realtor-helper-title";title.textContent="Помощник риелтора";
+  dialog.className="realtor-helper-dialog";
+  dialog.setAttribute("aria-labelledby",title.id);
+  hint.className="realtor-helper-note";
+  hint.textContent="Локальная подсказка по правилам, не ИИ. Проверьте её перед использованием. Ничего не сохраняется и не отправляется.";
+  status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+  retry.type=close.type="button";retry.textContent="Повторить";retry.hidden=true;close.textContent="Закрыть";
+  const controls=document.createElement("div");controls.className="realtor-helper-controls";controls.append(close,retry);
+  dialog.append(title,hint,status,result,controls);
+  const current=()=>firstAgencyHelperAllowed(item)&&requestVersion===version&&
+    token===session&&staffRole===role&&!document.hidden&&article.isConnected;
+  let probe=null,closed=false;
+  const hide=()=>{if(document.hidden)dismiss(false);};
+  const observe=new MutationObserver(()=>{if(!current())dismiss(false);});
+  function dismiss(restore){
+    if(closed)return;
+    closed=true;probe?.abort();probe=null;
+    result.replaceChildren();status.textContent="";
+    observe.disconnect();document.removeEventListener("visibilitychange",hide);
+    if(firstAgencyHelperDismiss===dismiss)firstAgencyHelperDismiss=null;
+    if(dialog.open)dialog.close();
+    dialog.remove();
+    if(restore&&current()&&trigger.isConnected)trigger.focus();
+  }
+  function section(heading,copy,kind){
+    const h=document.createElement("h3");
+    h.textContent=heading;result.append(h);
+    if(Array.isArray(copy)){
+      const list=document.createElement("ul");
+      for(const line of copy){const li=document.createElement("li");li.textContent=line;list.append(li);}
+      result.append(list);
+    }else{
+      const p=document.createElement("p");p.textContent=copy;
+      if(kind)p.className=kind;
+      result.append(p);
+    }
+  }
+  async function query(){
+    if(!dialog.open||!current()||probe)return;
+    const pending=new AbortController();
+    probe=pending;
+    const timeout=setTimeout(()=>pending.abort(),10000);
+    const live=()=>!closed&&dialog.open&&current()&&probe===pending;
+    retry.hidden=true;
+    result.replaceChildren();
+    status.textContent="Готовим подсказку…";
+    result.setAttribute("aria-busy","true");
+    try{
+      const data=await api("first_agency_realtor_helper",{id:item.id},pending.signal);
+      if(!live())return;
+      if(!validateFirstAgencyHelper(data,item))throw Error("Invalid helper response");
+      const labels=firstAgencyHelperLabels;
+      section("По заявке",labels.service[data.service]+" · "+labels.stage[data.stage]);
+      if(data.evidence.length)section("Что известно",data.evidence.map(code=>labels.evidence[code]));
+      if(data.questions.length)section("Что уточнить",data.questions.map(code=>labels.questions[code]));
+      section("Следующий шаг",labels.next_action[data.next_action]);
+      section("Черновик фразы для разговора",labels.draft_code[data.draft_code],"realtor-helper-draft");
+      status.textContent="Подсказка подготовлена.";
+    }catch(error){
+      if(!live())return;
+      const blocked=[403,404].includes(error?.status);
+      status.textContent=blocked?"Подсказка для этой заявки недоступна.":"Не удалось подготовить подсказку. Попробуйте ещё раз.";
+      retry.hidden=blocked;
+    }finally{
+      clearTimeout(timeout);
+      if(probe===pending){probe=null;result.removeAttribute("aria-busy");}
+    }
+  }
+  firstAgencyHelperDismiss=dismiss;
+  close.onclick=()=>dismiss(true);retry.onclick=()=>{close.focus();void query();};
+  dialog.addEventListener("cancel",event=>{event.preventDefault();dismiss(true);});
+  dialog.addEventListener("close",()=>dismiss(false),{once:true});
+  document.addEventListener("visibilitychange",hide);
+  observe.observe($("rows"),{childList:true,subtree:true});
+  document.body.append(dialog);dialog.showModal();close.focus();void query();
+}
 function applicationCardHeader(service,status){
   const title=document.createElement("h3"),badge=document.createElement("p");
   title.className="application-card-title";
@@ -2535,6 +2718,7 @@ function renderApplicationCardControls(article,item,now){
   addApplicationContact(article,item,actions,now);
   addApplicationPreparation(article,item,actions);
   addFirstAgencyPropertyMatching(article,item,actions);
+  addFirstAgencyRealtorHelper(article,item,actions);
   addViewingControl(actions,item);
   addPropertyDraftControl(actions,item);
   addDealControl(actions,item);
@@ -2566,7 +2750,7 @@ function renderApplicationCardControls(article,item,now){
     article.append(secondary);
   }
 }
-function render(){$("taskform").hidden=true;$("search").hidden=false;const action=mode;if(action==="tasks"||action==="merges"||action==="finance"||action==="documents"||action==="staff")return;const contactView=action==="apps"&&appScope==="contact",now=Date.now(),contactBuckets=new Map();
+function render(){closeFirstAgencyHelper();firstAgencyHelperSession?.waiters.clear();$("taskform").hidden=true;$("search").hidden=false;const action=mode;if(action==="tasks"||action==="merges"||action==="finance"||action==="documents"||action==="staff")return;const contactView=action==="apps"&&appScope==="contact",now=Date.now(),contactBuckets=new Map();
 if(contactView)for(const item of items)contactBuckets.set(item,contactDeadlineBucket(item,now));
 const data=items.filter(x=>(!contactView||contactDeadlineFilter==="all"||contactBuckets.get(x)===contactDeadlineFilter)&&
   JSON.stringify(x).toLowerCase().includes($("search").value.toLowerCase())&&(action!=="apps"||!$("filter").value||x.status===$("filter").value));$("filter").hidden=action!=="apps";$("stats").replaceChildren();if(action==="apps"&&!contactView){for(const [label,n] of [["Всего в списке",items.length],["Новые",items.filter(x=>x.status==="Новая").length],["Активные",items.filter(x=>["В работе","Ожидаем документы","Назначена встреча"].includes(x.status)).length],["Завершённые",items.filter(x=>x.status==="Завершена").length]]){const d=document.createElement("div"),b=document.createElement("strong");b.textContent=n;d.append(b,label);$("stats").append(d)}}for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id===action)$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}$("heading").textContent=action==="apps"?"Заявки":action==="properties"?"Недвижимость":"Клиенты";$("rows").replaceChildren();if(action==="apps")$("rows").append(applicationListToolbar(contactBuckets));else if(staffRole==="owner"&&intakeTrash[action])$("rows").append(intakeTrashButton(action));if(action==="properties"){const add=document.createElement("button");add.textContent="Добавить объект";add.onclick=()=>editor("property_add",{});$("rows").append(add);const trash=document.createElement("button");trash.textContent="Корзина недвижимости";trash.onclick=async()=>{trash.disabled=true;try{const records=await api("property_trash_list");if(!trash.isConnected||!token)return;const d=document.createElement("dialog"),h=document.createElement("h2");h.textContent="Корзина недвижимости";d.append(h);if(!records.length)d.append("Корзина пуста");for(const x of records){const p=document.createElement("p");p.textContent=x.title+" · "+x.address+" · Удалено "+new Date(x.deleted_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"});const b=document.createElement("button");b.textContent="Восстановить";b.onclick=async()=>{b.disabled=true;try{await api("property_restore",{id:x.id});if(d.open)d.close();if(token&&mode==="properties")await load("properties")}catch(e){if(d.open)msg.textContent=e.message;b.disabled=false}};d.append(p,b)}const msg=document.createElement("p");msg.setAttribute("role","status");const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(msg,close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(trash.isConnected&&token)$("message").textContent=e.message}finally{trash.disabled=false}};$("rows").append(trash)}if(!data.length&&!(contactView&&contactQueueDenied)){const empty=document.createElement("p");empty.textContent="Нет записей по выбранным условиям.";$("rows").append(empty)}for(const item of data){const a=document.createElement("article");const p=document.createElement("p");if(action==="apps"){a.append(...applicationCardHeader(item.service,item.status));p.className="application-card-details";p.textContent=item.details??"";}else p.textContent=action==="properties"?[item.title,item.address,item.price_rub==null?"Цена не указана":Number(item.price_rub).toLocaleString("ru-RU")+" ₽",item.status].join("\n"):[item.full_name,item.phone,item.phone_secondary,item.notes].filter(Boolean).join("\n");a.append(p);if(action==="clients"&&item.id){const detail=document.createElement("button");detail.textContent="Открыть карточку";detail.onclick=async()=>{detail.disabled=true;try{const data=await api("client_detail",{id:item.id});if(!a.isConnected||!token)return;const d=document.createElement("dialog");const h=document.createElement("h2");h.textContent="Единая карточка клиента";d.append(h);for(const [label,records,format] of [["Контакты",data.clients,x=>[x.full_name,x.phone,x.phone_secondary,x.notes]],["Заявки",data.applications,x=>[x.service,x.status,x.details]],["Недвижимость",data.properties,x=>[x.title,x.address,x.status,x.price_rub==null?"":Number(x.price_rub).toLocaleString("ru-RU")+" ₽"]]]){const title=document.createElement("h3");title.textContent=label+" ("+records.length+")";d.append(title);for(const x of records){const p=document.createElement("p");p.textContent=format(x).filter(Boolean).join(" · ");d.append(p)}}const close=document.createElement("button");close.textContent="Закрыть";close.onclick=()=>d.close();d.append(close);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message}finally{detail.disabled=false}};a.append(detail);const edit=document.createElement("button");edit.textContent="Редактировать";edit.onclick=()=>editor("client_edit",item);a.append(edit);const dup=document.createElement("button");dup.textContent="Проверить дубликаты";dup.onclick=async()=>{dup.disabled=true;try{const phones=[item.phone,item.phone_secondary].filter(Boolean);const matches=(await Promise.all(phones.map(phone=>api("client_duplicates",{phone})))).flat();const unique=[...new Map(matches.filter(x=>x.id!==item.id).map(x=>[x.id,x])).values()];if(!a.isConnected||!token)return;const old=a.querySelector(".duplicate-results");if(old)old.remove();const result=document.createElement("section");result.className="duplicate-results";const title=document.createElement("strong");title.textContent=unique.length?"Возможные дубликаты: "+unique.length:"Совпадений не найдено";result.append(title);for(const x of unique){const p=document.createElement("p");p.textContent=[x.full_name,x.phone,x.phone_secondary].filter(Boolean).join(" · ");result.append(p);const merge=document.createElement("button");merge.textContent="Связать с текущей карточкой";merge.onclick=async()=>{if(!confirm("Связать "+x.full_name+" с "+item.full_name+"? Исходные записи сохранятся."))return;merge.disabled=true;try{await api("client_merge",{source_id:x.id,target_id:item.id});await load("clients")}catch(e){$("message").textContent=e.message;merge.disabled=false}};result.append(merge)}a.append(result)}catch(e){if(a.isConnected&&token)$("message").textContent=e.message}finally{dup.disabled=false}};a.append(dup);if(staffRole==="owner")a.append(clientPortalButton(item,a))}if(action==="properties"){const edit=document.createElement("button");edit.textContent="Редактировать";edit.onclick=()=>editor("property_edit",item);a.append(edit);addPropertyPublication(a,item);addPropertyPhotos(a,item);const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить объект в корзину на 30 дней?"))return;del.disabled=true;try{await api("property_delete",{id:item.id});if(a.isConnected&&token)await load("properties")}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del)}if(action==="clients"&&item.phone){const phone=String(item.phone).replace(/[^+0-9]/g,"");if(/^\+?\d{7,15}$/.test(phone)){const link=document.createElement("a");link.href="tel:"+phone;link.textContent="Позвонить";a.append(link)}}if(action==="apps")renderApplicationCardControls(a,item,now);
