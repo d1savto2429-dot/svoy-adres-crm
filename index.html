@@ -51,16 +51,25 @@
 .agency-public-value{margin:0 0 .45rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .staff-invitation-form{display:grid;gap:10px;min-width:0}.staff-invitation-form .agency-field input,.staff-invitation-form .agency-field select{min-height:44px;box-sizing:border-box}.staff-invitation-form button{min-height:44px;max-width:100%;overflow-wrap:anywhere}.staff-invitation-form [role="status"],.staff-invitation-code{overflow-wrap:anywhere}.staff-invitation-code{display:block;margin:.5rem 0;font-family:monospace}.staff-invitation-confirm input{width:auto}.staff-invitation-panel{grid-column:1/-1;min-width:0;margin:0}@media print{.staff-invitation-form,.staff-invitation-code{display:none!important}}
   .staff-privacy-review ul{padding-inline-start:1.2rem}.staff-privacy-review li{overflow-wrap:anywhere;margin-block:1rem}.staff-privacy-review li>div{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}.staff-privacy-review label{flex-basis:100%}
-</style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
+</style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button> <button id="first-agency-review" type="button" hidden>Запросы по персональным данным</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
 let contactDeadlineFilter="all",contactQueueDenied=false;
+let firstPrivacyPending=null;
+function firstPrivacyAvailable(){
+  return sessionWatch&&location.hostname==="127.0.0.1"&&
+    document.querySelector("main[data-first-agency-privacy-review]")&&
+    !document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")&&
+    staffRole==="owner"&&!!token;
+}
 function closeSession(message=""){
   pendingDeals.clear();pendingPropertyDrafts.clear();staffViewingCommands.clear();tenantOwnerDraftCommands.clear();staffChatCommands.clear();catalogEditCommands.clear();
   ++requestVersion;
   clearTimeout(sessionTimer);sessionTimer=undefined;sessionCheck?.abort();sessionCheck=undefined;
   token="";staffRole="";staffTelegramId=null;staffUserId=null;items=[];appScope="all";mode="apps";
   contactDeadlineFilter="all";contactQueueDenied=false;
+  firstPrivacyPending=null;
+  const privacyButton=$("first-agency-review");if(privacyButton)privacyButton.hidden=true;
   for(const d of document.querySelectorAll("dialog")){d.close();d.remove();}
   $("rows").replaceChildren();$("stats").replaceChildren();$("taskapp").replaceChildren();$("taskform").reset();
   $("heading").textContent="";$("search").value="";$("filter").value="";$("password").value="";
@@ -1610,6 +1619,138 @@ const contactPreparationSteps=new Map([
   ["documents","Уточните, чего не хватает. Документы принимайте только через защищённый раздел CRM."],
   ["meeting","Проверьте время и место встречи в CRM. Подтвердите их с клиентом."],
 ]);
+function openFirstAgencyPrivacyReview(){
+  const trigger=$("first-agency-review");
+  if(!firstPrivacyAvailable()||trigger.hidden||document.hidden||$("first-agency-privacy-review-title"))return;
+  const session=token,dialog=document.createElement("dialog"),title=document.createElement("h2"),
+    note=document.createElement("p"),status=document.createElement("p"),body=document.createElement("div"),
+    close=document.createElement("button");
+  const live=()=>dialog.open&&!document.hidden&&session===token&&firstPrivacyAvailable();
+  title.id="first-agency-privacy-review-title";
+  title.textContent="Запросы по персональным данным";
+  dialog.setAttribute("aria-labelledby",title.id);
+  note.textContent="Учебный режим. Отметка передаёт запрос на ручное рассмотрение. Данные не удаляются, согласия не меняются, сообщения не отправляются.";
+  status.setAttribute("role","status");
+  status.setAttribute("aria-atomic","true");
+  body.style.overflowWrap="anywhere";
+  close.type="button";close.textContent="Закрыть";close.onclick=()=>dialog.close();
+  dialog.append(title,note,status,body,close);
+  document.body.append(dialog);
+  let control=null,disposed=false;
+  const dispose=()=>{
+    if(disposed)return;
+    disposed=true;control?.abort();
+    document.removeEventListener("visibilitychange",hide);
+    dialog.remove();
+    if(firstPrivacyAvailable()&&!trigger.hidden&&!document.hidden)trigger.focus();
+  };
+  const hide=()=>{if(document.hidden&&dialog.open)dialog.close();};
+  dialog.addEventListener("close",dispose,{once:true});
+  document.addEventListener("visibilitychange",hide);
+  dialog.showModal();
+  const uuid=value=>typeof value==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+  const shape=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===keys;
+  const valid=(row,reviewed)=>shape(row,reviewed?"id,received_at,status":"client_ref,id,received_at,status")&&
+    uuid(row.id)&&(reviewed||uuid(row.client_ref))&&row.status===(reviewed?"under_review":"received")&&
+    typeof row.received_at==="string"&&row.received_at.length<=40&&Number.isFinite(Date.parse(row.received_at));
+  const action=(label,fn)=>{
+    const element=document.createElement("button");
+    element.type="button";element.textContent=label;element.onclick=fn;
+    return element;
+  };
+  const setStatus=message=>{status.textContent=message;};
+  const denied=error=>{
+    if(![401,403,404].includes(error.status))return false;
+    firstPrivacyPending=null;trigger.hidden=true;
+    dialog.close();
+    if(token===session)$("message").textContent="Доступ к запросам по данным недоступен. Войдите заново для проверки прав.";
+    return true;
+  };
+  async function call(name,payload){
+    const current=new AbortController(),timeout=setTimeout(()=>current.abort(),8000);
+    control=current;
+    try{const result=await api(name,payload,current.signal);if(current.signal.aborted)throw Error("Время ожидания истекло");return result;}
+    finally{clearTimeout(timeout);if(control===current)control=null;}
+  }
+  function renderRetry(){
+    if(!live()||!firstPrivacyPending)return;
+    const target=document.createElement("p");
+    target.textContent="Квитанция: "+firstPrivacyPending.id;
+    const retry=action("Повторить ту же отметку",()=>void accept(firstPrivacyPending));
+    setStatus("Подтверждение не получено. Повторите ту же отметку: второй записи не будет.");
+    body.replaceChildren(target,retry);
+    retry.focus();
+  }
+  async function accept(attempt){
+    if(!live()||!attempt||attempt!==firstPrivacyPending||control)return;
+    setStatus("Проверяем отметку...");
+    body.replaceChildren();close.focus();
+    try{
+      const receipt=await call("first_agency_privacy_review_accept",attempt);
+      if(!live()||attempt!==firstPrivacyPending)return;
+      if(!shape(receipt,"command,receipt")||receipt.command!==attempt.command||
+        !valid(receipt.receipt,true)||receipt.receipt.id!==attempt.id)throw Error("Неверная квитанция");
+      firstPrivacyPending=null;
+      setStatus("Принято на ручное рассмотрение. Данные не удалены.");
+      const next=action("Обновить список",()=>void refresh());
+      body.append(next);next.focus();
+    }catch(error){
+      if(!live()||attempt!==firstPrivacyPending||denied(error))return;
+      if(error.status===409){
+        firstPrivacyPending=null;
+        setStatus("Запрос уже обработан или команда не совпала. Обновите список.");
+        const next=action("Обновить список",()=>void refresh());body.append(next);next.focus();
+      }else renderRetry();
+    }
+  }
+  function confirmRow(row,rows){
+    if(!live()||control||firstPrivacyPending)return;
+    const question=document.createElement("p");
+    question.textContent="Подтвердите ручное рассмотрение запроса "+row.id+
+      ". Это не удаление и не уведомление клиента.";
+    const confirm=action("Подтвердить рассмотрение",()=>{
+      if(!live()||control||firstPrivacyPending)return;
+      firstPrivacyPending=Object.freeze({id:row.id,command:crypto.randomUUID(),confirm:true});
+      void accept(firstPrivacyPending);
+    });
+    const back=action("Назад к списку",()=>renderRows(rows));
+    setStatus("");body.replaceChildren(question,confirm,back);back.focus();
+  }
+  function renderRows(rows){
+    const list=document.createElement("ul");
+    for(const row of rows){
+      const item=document.createElement("li"),stamp=document.createElement("p"),ref=document.createElement("p");
+      stamp.textContent="Квитанция "+row.id+" · "+new Intl.DateTimeFormat("ru-RU",{
+        dateStyle:"short",timeStyle:"short",timeZone:"Asia/Novosibirsk"
+      }).format(new Date(row.received_at))+" (Новосибирск)";
+      ref.textContent="Карточка клиента: "+row.client_ref;
+      const start=action("Взять на рассмотрение",()=>confirmRow(row,rows));
+      item.append(stamp,ref,start);list.append(item);
+    }
+    setStatus(rows.length?"Ожидают рассмотрения: "+rows.length:"Нет запросов, ожидающих рассмотрения.");
+    const update=action("Обновить список",()=>void refresh());
+    body.replaceChildren(...(rows.length?[list]:[]),update);
+    update.focus();
+  }
+  async function refresh(){
+    if(!live()||control)return;
+    if(firstPrivacyPending){renderRetry();return;}
+    setStatus("Загрузка запросов...");body.replaceChildren();close.focus();
+    try{
+      const rows=await call("first_agency_privacy_review_list");
+      if(!live())return;
+      if(!Array.isArray(rows)||rows.length>20||!rows.every(row=>valid(row,false))||
+        new Set(rows.map(row=>row.id)).size!==rows.length)throw Error("Недостоверный список");
+      renderRows(rows);
+    }catch(error){
+      if(!live()||denied(error))return;
+      setStatus("Не удалось подтвердить список. Попробуйте ещё раз.");
+      const update=action("Обновить список",()=>void refresh());body.append(update);update.focus();
+    }
+  }
+  void refresh();
+}
+$("first-agency-review").onclick=openFirstAgencyPrivacyReview;
 function addApplicationPreparation(article,item,actions){
   if(!sessionWatch||!document.querySelector("main[data-first-agency-contact-preparation]")||
     document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")||
@@ -2225,7 +2366,7 @@ if(t.viewing_cancelled_at||t.property_viewing&&(!t.completed_at&&Date.parse(t.du
   }
   $("rows").append(a);continue;
 }
-if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});await calendar()}catch(e){$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&token)await calendar()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}$("message").textContent=""}catch(e){$("message").textContent=e.message}}$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
+if(!t.completed_at){const b=document.createElement("button");b.textContent="Выполнено";b.onclick=async()=>{try{await api("task_done",{id:t.id});await calendar()}catch(e){$("message").textContent=e.message}};a.append(b)}const del=document.createElement("button");del.textContent="В корзину";del.onclick=async()=>{if(!confirm("Переместить задачу в корзину на 30 дней?"))return;del.disabled=true;try{await api("task_delete",{id:t.id});if(a.isConnected&&token)await calendar()}catch(e){if(a.isConnected&&token)$("message").textContent=e.message;del.disabled=false}};a.append(del);$("rows").append(a)}$("message").textContent=""}catch(e){$("message").textContent=e.message}}$("calendar").onclick=calendar;$("taskform").onsubmit=async e=>{e.preventDefault();try{await api("task_add",{reminder_minutes:$("taskreminder").value===""?null:Number($("taskreminder").value),recurrence:$("taskrecurrence").value,private:$("taskprivate").checked,kind:$("kind").value,title:$("tasktitle").value,due_at:$("taskdate").value+":00+07:00",location:$("taskplace").value,application_id:$("taskapp").value||null});$("taskform").reset();await calendar()}catch(e){$("message").textContent=e.message}};$("search").oninput=render;$("filter").onchange=render;$("form").onsubmit=async e=>{e.preventDefault();try{const data=await api("login",{email:$("email").value,password:$("password").value});token=data.token;staffRole=data.role;staffTelegramId=data.telegram_id;$("link-telegram").hidden=staffTelegramId!=null;staffUserId=data.user_id;$("documents").hidden=$("staff").hidden=staffRole!=="owner";$("first-agency-review").hidden=!firstPrivacyAvailable();$("password").value="";$("login").hidden=true;$("panel").hidden=false;watchSession();await load("apps")}catch(e){$("message").textContent=e.message}};$("apps").onclick=()=>load("apps");$("clients").onclick=()=>load("clients");$("properties").onclick=()=>load("properties");$("merges").onclick=async()=>{const version=++requestVersion;try{const [merges,clients]=await Promise.all([api("client_merges"),api("clients")]);if(version!==requestVersion||!token)return;mode="merges";$("heading").textContent="Связанные клиенты";$("stats").replaceChildren();$("rows").replaceChildren();$("search").hidden=true;$("filter").hidden=true;$("taskform").hidden=true;for(const id of ["apps","clients","properties","calendar","merges","finance","documents","staff"]){if(id==="merges")$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}const names=new Map(clients.map(c=>[c.id,c.full_name]));for(const m of merges){const a=document.createElement("article"),p=document.createElement("p");p.textContent=[names.get(m.source_id)||m.source_id,"→ "+(names.get(m.target_id)||m.target_id),m.reversed_at?"Разделены":"Связаны",new Date(m.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Novosibirsk"})].join("\n");a.append(p);if(!m.reversed_at){const b=document.createElement("button");b.textContent="Разделить";b.onclick=async()=>{if(!confirm("Отменить связь карточек?"))return;b.disabled=true;try{await api("client_split",{merge_id:m.id});$("merges").click()}catch(e){$("message").textContent=e.message;b.disabled=false}};a.append(b)}$("rows").append(a)}if(!merges.length)$("rows").textContent="Нет связанных карточек";$("message").textContent=""}catch(e){if(version===requestVersion&&token)$("message").textContent=e.message}};$("logout").onclick=()=>closeSession();
 function initAgencyIntake(){
   const partnerMode=location.hostname==="127.0.0.1"&&document.querySelector("main").hasAttribute("data-tenant-partner-finance");
   const defaultSection=partnerMode?"finance":"applications";
