@@ -51,6 +51,22 @@
 .agency-public-value{margin:0 0 .45rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .staff-invitation-form{display:grid;gap:10px;min-width:0}.staff-invitation-form .agency-field input,.staff-invitation-form .agency-field select{min-height:44px;box-sizing:border-box}.staff-invitation-form button{min-height:44px;max-width:100%;overflow-wrap:anywhere}.staff-invitation-form [role="status"],.staff-invitation-code{overflow-wrap:anywhere}.staff-invitation-code{display:block;margin:.5rem 0;font-family:monospace}.staff-invitation-confirm input{width:auto}.staff-invitation-panel{grid-column:1/-1;min-width:0;margin:0}@media print{.staff-invitation-form,.staff-invitation-code{display:none!important}}
   .staff-privacy-review ul{padding-inline-start:1.2rem}.staff-privacy-review li{overflow-wrap:anywhere;margin-block:1rem}.staff-privacy-review li>div{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}.staff-privacy-review label{flex-basis:100%}
+
+.first-agency-selection-choice{display:flex;align-items:center;min-height:44px;gap:.5rem;overflow-wrap:anywhere}
+.first-agency-selection-choice input{width:1.2rem;height:1.2rem;flex:none}
+.first-agency-selection-controls{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem}
+.first-agency-selection-controls button{min-height:44px;max-width:100%;white-space:normal}
+.first-agency-selection-paper{margin-top:1rem;overflow-wrap:anywhere}
+.first-agency-selection-paper li+li{margin-top:.8rem}
+@media print{
+  body.printing-first-agency-selection{background:white;color:black}
+  body.printing-first-agency-selection>*:not(.first-agency-selection-dialog){display:none!important}
+  body.printing-first-agency-selection>.first-agency-selection-dialog{position:static!important;inset:auto!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;max-width:none!important;width:auto!important;max-height:none!important;overflow:visible!important}
+  body.printing-first-agency-selection>.first-agency-selection-dialog::backdrop{display:none!important}
+  body.printing-first-agency-selection>.first-agency-selection-dialog>*:not(.first-agency-selection-paper){display:none!important}
+  body.printing-first-agency-selection .first-agency-selection-paper{margin:0;padding:0;border:0;box-shadow:none;color:black}
+  body.printing-first-agency-selection .first-agency-selection-paper li{break-inside:avoid}
+}
 </style><main><h1>Свой Адрес</h1><small>CRM · версия 4.1 (разработка)</small><section id="login"><h2>Вход в CRM</h2><form id="form"><input id="email" type="email" autocomplete="username" placeholder="Email" required><input id="password" type="password" autocomplete="current-password" placeholder="Пароль" required><button>Войти</button></form></section><section id="panel" hidden><nav aria-label="Разделы CRM"><button id="logout">Выйти</button> <button id="link-telegram" hidden>Привязать Telegram</button> <button id="apps">Заявки</button> <button id="clients">Клиенты</button><button id="properties">Недвижимость</button><button id="merges">Связанные клиенты</button><button id="calendar">Календарь и задачи</button> <button id="finance">Финансы</button> <button id="documents" hidden>Документы</button> <button id="staff" hidden>Сотрудники</button> <button id="first-agency-review" type="button" hidden>Запросы по персональным данным</button></nav><h2 id="heading"></h2><div id="stats"></div><input id="search" aria-label="Поиск по списку" placeholder="Поиск"><select id="filter" aria-label="Статус заявки"><option value="">Все статусы</option></select><form id="taskform" hidden><select id="kind"><option value="task">Задача</option><option value="meeting">Встреча</option></select><input id="tasktitle" placeholder="Название" required maxlength="500"><input id="taskdate" type="datetime-local" required><small>Время Новосибирска (UTC+7)</small><input id="taskplace" placeholder="Место"><select id="taskapp"></select><label for="taskreminder">Напоминание</label><select id="taskreminder"><option value="">Без напоминания</option><option value="0">В момент задачи</option><option value="15">За 15 минут</option><option value="30">За 30 минут</option><option value="60">За час</option><option value="1440">За сутки</option></select><label for="taskrecurrence">Повторение</label><select id="taskrecurrence"><option value="none">Не повторять</option><option value="daily">Ежедневно</option><option value="weekly">Еженедельно</option><option value="monthly">Ежемесячно</option></select><label class="private-task"><input type="checkbox" id="taskprivate"> Только себе</label><button>Добавить</button></form><div id="rows"></div></section><p id="message" role="status"></p></main><script>const $=id=>document.getElementById(id);let token="",staffRole="",staffTelegramId=null,staffUserId=null,items=[],mode="apps",appScope="all",requestVersion=0;const sessionWatch=document.querySelector("main").hasAttribute("data-session-watch");
 const sessionClosed="Сессия истекла или доступ к CRM отключён. Войдите заново.";
 let sessionTimer, sessionCheck;
@@ -1768,11 +1784,13 @@ function addFirstAgencyPropertyMatching(article,item,actions){
     const session=token,version=requestVersion,dialog=document.createElement("dialog"),title=document.createElement("h2"),
       hint=document.createElement("p"),form=document.createElement("form"),grid=document.createElement("div"),
       submit=document.createElement("button"),close=document.createElement("button"),notice=document.createElement("p"),
-      results=document.createElement("ol");
+      results=document.createElement("ol"),selection=document.createElement("div"),
+      paper=document.createElement("section"),prepare=document.createElement("button"),print=document.createElement("button");
     dialog.setAttribute("aria-labelledby","first-agency-matching-title");
+    dialog.className="first-agency-selection-dialog";
     title.id="first-agency-matching-title";title.textContent="Подбор опубликованных объектов";
     dialog.style.maxWidth="min(36rem, calc(100vw - 2rem))";
-    hint.textContent="Только активные объявления. Локальные правила, не ИИ. Ничего не сохраняется и не отправляется.";
+    hint.textContent="Только активные объявления. Локальные правила, не ИИ. Выберите до трёх объектов. Ничего не сохраняется и не отправляется.";
     grid.className="application-card-fields";
     notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");
     results.setAttribute("aria-label","Найденные объекты");
@@ -1794,15 +1812,31 @@ function addFirstAgencyPropertyMatching(article,item,actions){
     control("Комнат от","min_rooms");control("Комнат до","max_rooms");
     control("Сортировка","order",[["price_asc","Сначала дешевле"],["area_desc","Сначала больше площадь"]]);
     submit.type="submit";submit.textContent="Найти";close.type="button";close.textContent="Закрыть";close.onclick=()=>dialog.close();
-    let request;
+    prepare.type=print.type="button";prepare.textContent="Проверить и подготовить подборку";print.textContent="Печать / PDF";
+    prepare.disabled=print.hidden=true;selection.className="first-agency-selection-controls";selection.hidden=true;
+    selection.append(prepare,print);paper.className="first-agency-selection-paper";paper.hidden=true;
+    paper.setAttribute("aria-label","Подборка для печати");
+    let request,currentCriteria,prepared=false;
+    const chosen=new Map(),checks=new Map();
+    const cleanupPrint=()=>{document.body.classList.remove("printing-first-agency-selection");
+      window.removeEventListener("afterprint",cleanupPrint);};
+    const erasePaper=()=>{prepared=false;paper.hidden=print.hidden=true;paper.replaceChildren();cleanupPrint();};
+    const updateSelection=()=>{
+      prepare.disabled=!!request||chosen.size===0;
+      print.disabled=!!request||!prepared;
+      for(const [id,input] of checks)input.disabled=!!request||chosen.size>=3&&!chosen.has(id);
+    };
+    const eraseResults=()=>{
+      currentCriteria=undefined;chosen.clear();checks.clear();results.replaceChildren();selection.hidden=true;erasePaper();updateSelection();
+    };
     const live=()=>dialog.open&&dialog.isConnected&&session===token&&requestVersion===version&&mode==="apps"&&
       article.isConnected&&!document.hidden;
-    const stop=()=>{request?.abort();request=undefined;submit.disabled=false;};
+    const stop=()=>{request?.abort();request=undefined;submit.disabled=false;updateSelection();};
     const hide=()=>{if(document.hidden&&dialog.open)dialog.close();};
-    const dispose=()=>{stop();document.removeEventListener("visibilitychange",hide);dialog.remove();
+    const dispose=()=>{stop();eraseResults();document.removeEventListener("visibilitychange",hide);dialog.remove();
       if(trigger.isConnected&&session===token&&!document.hidden)trigger.focus();};
     dialog.addEventListener("close",dispose,{once:true});document.addEventListener("visibilitychange",hide);
-    form.addEventListener("input",()=>{stop();results.replaceChildren();notice.textContent="";});
+    form.addEventListener("input",()=>{stop();eraseResults();notice.textContent="";});
     const numeric=(name,max)=>{
       const field=fields.get(name),v=field.value.trim();
       if(!v)return null;
@@ -1813,52 +1847,114 @@ function addFirstAgencyPropertyMatching(article,item,actions){
     };
     const validInt=(v,max,min=0)=>v===null||Number.isSafeInteger(v)&&!Object.is(v,-0)&&v>=min&&v<=max;
     const num=(v,base)=>v===null?"не указано":(v/base).toLocaleString("ru-RU",{maximumFractionDigits:2});
+    const describe=row=>"Цена: "+num(row.price_kop,100)+(row.price_kop===null?"":row.operation==="rent"?" ₽/мес.":" ₽")+
+      " · Площадь: "+num(row.area_m2_x100,100)+(row.area_m2_x100===null?"":" м²")+" · Комнат: "+num(row.rooms,1);
+    const href=row=>site+"/property/"+row.id;
+    const rowLink=(row,forPrint)=>{
+      const link=document.createElement("a");
+      link.href=href(row);link.target="_blank";link.rel="noopener noreferrer";
+      link.textContent=forPrint?href(row):kindLabels.get(row.kind)+" · "+row.id.slice(0,8)+" (новая вкладка)";
+      return link;
+    };
+    const same=(a,b)=>b&&["id","kind","operation","price_kop","area_m2_x100","rooms"].every(key=>a[key]===b[key]);
+    async function fetchRows(c,probe){
+      const data=await api("first_agency_property_matching",{id:item.id,criteria:c},probe.signal);
+      const inRange=(v,lo,hi)=>v===null?lo===null&&hi===null:(lo===null||v>=lo)&&(hi===null||v<=hi);
+      if(!data||Object.keys(data).sort().join(",")!=="application_id,mode,more,properties"||
+        data.application_id!==item.id||data.mode!=="local_rules"||typeof data.more!=="boolean"||
+        !Array.isArray(data.properties)||data.properties.length>12||data.more&&data.properties.length!==12||
+        new Set(data.properties.map(row=>row?.id)).size!==data.properties.length||
+        data.properties.some(row=>!row||Object.keys(row).sort().join(",")!=="area_m2_x100,id,kind,operation,price_kop,rooms"||
+          typeof row.id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.id)||
+          !kindLabels.has(row.kind)||c.kind!==null&&row.kind!==c.kind||row.operation!==c.operation||
+          !validInt(row.price_kop,99_999_999_999_999)||!validInt(row.area_m2_x100,999_999_999,1)||!validInt(row.rooms,30)||
+          !inRange(row.price_kop,c.min_price_kop,c.max_price_kop)||
+          !inRange(row.area_m2_x100,c.min_area_m2_x100,c.max_area_m2_x100)||!inRange(row.rooms,c.min_rooms,c.max_rooms)))
+        throw Error("Неподтверждённый результат");
+      return data;
+    }
+    async function run(c,waiting,success){
+      if(!live()||request)return;
+      const probe=new AbortController();request=probe;submit.disabled=true;updateSelection();
+      const timeout=setTimeout(()=>probe.abort(),8000);
+      notice.textContent=waiting;
+      try{
+        const data=await fetchRows(c,probe);
+        if(!live()||request!==probe||probe.signal.aborted)return;
+        success(data);
+      }catch(error){
+        if(live()&&request===probe){eraseResults();notice.textContent=[403,404].includes(error.status)?
+          "Подбор недоступен: проверьте ответственного и статус заявки.":
+          "Не удалось проверить подбор. Выполните поиск заново.";}
+      }finally{clearTimeout(timeout);if(request===probe){request=undefined;if(live()){submit.disabled=false;updateSelection();}}}
+    }
     form.onsubmit=async event=>{
       event.preventDefault();
       if(!live()||request)return;
-      results.replaceChildren();notice.textContent="";
+      eraseResults();notice.textContent="";
       const c={operation:operation.value,kind:fields.get("kind").value||null,order:fields.get("order").value,limit:12};
       try{for(const [low,high,max] of [["min_price_kop","max_price_kop",99_999_999_999_999],
         ["min_area_m2_x100","max_area_m2_x100",999_999_999],["min_rooms","max_rooms",30]]){
         c[low]=numeric(low,max);c[high]=numeric(high,max);
         if(c[low]!==null&&c[high]!==null&&c[low]>c[high]){fields.get(high).focus();throw Error("Верхняя граница меньше нижней.");}
       }}catch(e){notice.textContent=e.message;return;}
-      const probe=new AbortController();request=probe;submit.disabled=true;
-      const timeout=setTimeout(()=>probe.abort(),8000);
-      notice.textContent="Ищем в опубликованном каталоге…";
-      try{
-        const data=await api("first_agency_property_matching",{id:item.id,criteria:c},probe.signal);
-        if(!live()||request!==probe||probe.signal.aborted)return;
-        const inRange=(v,lo,hi)=>v===null?lo===null&&hi===null:(lo===null||v>=lo)&&(hi===null||v<=hi);
-        if(!data||Object.keys(data).sort().join(",")!=="application_id,mode,more,properties"||
-          data.application_id!==item.id||data.mode!=="local_rules"||typeof data.more!=="boolean"||
-          !Array.isArray(data.properties)||data.properties.length>12||data.more&&data.properties.length!==12||
-          new Set(data.properties.map(row=>row?.id)).size!==data.properties.length||
-          data.properties.some(row=>!row||Object.keys(row).sort().join(",")!=="area_m2_x100,id,kind,operation,price_kop,rooms"||
-            typeof row.id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.id)||
-            !kindLabels.has(row.kind)||c.kind!==null&&row.kind!==c.kind||row.operation!==c.operation||
-            !validInt(row.price_kop,99_999_999_999_999)||!validInt(row.area_m2_x100,999_999_999,1)||!validInt(row.rooms,30)||
-            !inRange(row.price_kop,c.min_price_kop,c.max_price_kop)||
-            !inRange(row.area_m2_x100,c.min_area_m2_x100,c.max_area_m2_x100)||!inRange(row.rooms,c.min_rooms,c.max_rooms)))
-          throw Error("Неподтверждённый результат");
+      await run(Object.freeze(c),"Ищем в опубликованном каталоге…",data=>{
+        currentCriteria=c;
         for(const row of data.properties){
-          const li=document.createElement("li"),link=document.createElement("a"),detail=document.createElement("p");
-          link.href=site+"/property/"+row.id;link.target="_blank";link.rel="noopener noreferrer";
-          link.textContent=kindLabels.get(row.kind)+
-            " · "+row.id.slice(0,8)+" (новая вкладка)";
-          detail.textContent="Цена: "+num(row.price_kop,100)+(row.price_kop===null?"":" ₽")+
-            " · Площадь: "+num(row.area_m2_x100,100)+(row.area_m2_x100===null?"":" м²")+" · Комнат: "+num(row.rooms,1);
-          li.append(link,detail);results.append(li);
+          const li=document.createElement("li"),detail=document.createElement("p"),
+            label=document.createElement("label"),input=document.createElement("input");
+          input.type="checkbox";checks.set(row.id,input);
+          label.append(input," В подборку: "+kindLabels.get(row.kind)+" · "+row.id.slice(0,8));label.className="first-agency-selection-choice";
+          input.onchange=()=>{
+            if(!live()||request||input.checked&&chosen.size>=3&&!chosen.has(row.id)){
+              input.checked=chosen.has(row.id);return;
+            }
+            erasePaper();
+            if(input.checked)chosen.set(row.id,row);else chosen.delete(row.id);
+            updateSelection();
+            notice.textContent="Выбрано: "+chosen.size+" из 3.";
+          };
+          detail.textContent=describe(row);
+          li.append(rowLink(row,false),detail,label);results.append(li);
         }
+        selection.hidden=!data.properties.length;
         notice.textContent=!data.properties.length?"Подходящих опубликованных объектов нет.":
           data.more?"Первые 12 объектов. Уточните фильтры, чтобы сузить список.":"Найдено объектов: "+data.properties.length+".";
-      }catch(error){
-        if(live()&&request===probe){results.replaceChildren();notice.textContent=[403,404].includes(error.status)?
-          "Подбор недоступен: проверьте ответственного и статус заявки.":
-          "Не удалось проверить подбор. Попробуйте ещё раз.";}
-      }finally{clearTimeout(timeout);if(request===probe){request=undefined;if(live())submit.disabled=false;}}
+      });
     };
-    form.append(grid,submit,close);dialog.append(title,hint,form,notice,results);
+    function paintSheet(rows){
+      const heading=document.createElement("h2"),note=document.createElement("p"),list=document.createElement("ol");
+      heading.textContent="Подборка опубликованных объектов";heading.tabIndex=-1;
+      note.textContent="Сведения на момент проверки. Актуальные условия смотрите в карточках.";
+      for(const row of rows){
+        const item=document.createElement("li"),name=document.createElement("strong"),terms=document.createElement("p");
+        name.textContent=kindLabels.get(row.kind)+" · "+(row.operation==="rent"?"Аренда":"Продажа");
+        terms.textContent=describe(row);
+        item.append(name,terms,rowLink(row,true));list.append(item);
+      }
+      paper.replaceChildren(heading,note,list);prepared=true;paper.hidden=print.hidden=false;
+    }
+    function checkSheet(printing){
+      if(!live()||request||!currentCriteria||!chosen.size||chosen.size>3||printing&&!prepared)return;
+      const criteria=currentCriteria,selected=[...checks.keys()].filter(id=>chosen.has(id)).map(id=>chosen.get(id));
+      erasePaper();
+      void run(criteria,"Снова проверяем выбранные объекты…",data=>{
+        const byId=new Map(data.properties.map(row=>[row.id,row]));
+        if(!selected.every(row=>same(row,byId.get(row.id)))){
+          eraseResults();notice.textContent="Подборка изменилась. Выполните поиск заново и проверьте условия.";return;
+        }
+        paintSheet(selected.map(row=>byId.get(row.id)));
+        notice.textContent="Подборка проверена. Ничего не сохранено и не отправлено.";
+        if(printing){
+          document.body.classList.add("printing-first-agency-selection");
+          window.addEventListener("afterprint",cleanupPrint,{once:true});
+          try{window.print();}
+          catch{cleanupPrint();notice.textContent="Браузер не открыл печать. Подборка не отправлена.";}
+        }else paper.querySelector("h2").focus();
+      });
+    }
+    prepare.onclick=()=>checkSheet(false);print.onclick=()=>checkSheet(true);
+    form.append(grid,submit,close);dialog.append(title,hint,form,notice,results,selection,paper);
     document.body.append(dialog);dialog.showModal();operation.focus();
   };
 }
