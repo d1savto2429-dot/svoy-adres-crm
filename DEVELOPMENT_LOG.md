@@ -376,3 +376,8 @@ PR28 merge d08c68c63d1fcee309e71aa96f555b0af628a178, HTML65b860ff7b135783932ff80
 ## 2026-12-28 01:00 NSK — сводка владельца и сквозной помощник
 
 CRM PR29 merge0bfbb739f3fc1883d3efb6f0dfd0b68f2e8afdf8, HTML0824c86cc98120f441d20070698c0411dbe3443d. Свежая сводка заявок/просроченного контакта/общих задач/встреч за выбранный период, только owner capability и local preview. Реальный backend 11+7 native отдельно. Финальный Chromium8/8 root SHAabdfe9ac27adf1f4141354004df1f8bffb8e9719e900530431a05aa684c436bb; helper regression8/8 root SHA546d432aae8b7a402a72ebcf1a8fa08fadbcee2949c96e83247bed6d77a6ae39. Legacy91/91 после исправления null trigger при tenant reset, исходные тесты неизменны. PR152 bot: прежняя точная pair helper действительно проходит полную браузер→CRM host→Deno→native DB, 6 новых+8 повторных, root SHA4547f83518f7a076fc8705408432ade7cda4a5d94af258f3bf4cd33430ff4e17. V19 и application production неизменны. Следующее: парная проверка текущих двух preview, без запуска целевого сервера.
+
+
+## 2026-12-28 02:00 NSK — совместная приёмка двух локальных preview
+
+HTML 0824c86cc98120f441d20070698c0411dbe3443d не менялся. Сервер PR153: 14 групп реального браузера→CRM-host→standalone Deno→локальной базы (7 новых и 7 inherited native), agent/root SHA6ca8c7169e8c78668b96aef1c8267340d7a231ed00327f200381ba1d1608b5fd. Владелец, партнёр, настоящие счётчики и отзыв, оба флага default off; никаких отправок. Сервер PR154: 5 новых вспомогательных файлов, отдельный локальный read-only sidecar с V19-согласованным HTML, 8 packaging +14 native/browser, точная V19 и CRM не изменены. Не допуск к production. Бюджет и хост ожидают согласования.
