@@ -112,6 +112,7 @@ if(path==="application_property_draft"&&[400,422].includes(r.status))throw Objec
 if(r.status===400&&["tenant_finance_submit","tenant_finance_decide","tenant_finance_reverse","tenant_partner_finance_submit","tenant_finance_allocate_profit","tenant_staff_chat_send","tenant_catalog_edit_property","tenant_portal_grant_issue","tenant_portal_grant_revoke"].includes(path))throw Object.assign(Error("Проверьте данные операции"),{status:400});
 if(r.status===403)throw Object.assign(Error("Нет прав доступа"),{status:403});if(r.status===404)throw Object.assign(Error("Запись не найдена."),{status:404});if(r.status===422){const detail=await r.json().catch(()=>null);throw Error(typeof detail?.error==="string"?detail.error:"Проверьте поля.");}if(r.status===409)throw Object.assign(Error("Запись уже изменена или операция ещё не подтверждена."),{status:409});if(!r.ok)throw Error("Ошибка сервера. Попробуйте позже.");return r.json()}async function load(action,scope=appScope){
   $("contact-preparation-title")?.closest("dialog")?.close();
+  $("first-agency-matching-title")?.closest("dialog")?.close();
   const version=++requestVersion,session=token;
   try{
     const data=await api(action,action==="apps"?{scope}:undefined);
@@ -1751,6 +1752,116 @@ function openFirstAgencyPrivacyReview(){
   void refresh();
 }
 $("first-agency-review").onclick=openFirstAgencyPrivacyReview;
+function addFirstAgencyPropertyMatching(article,item,actions){
+  const main=document.querySelector("main[data-first-agency-local-matching]");
+  if(!main||!sessionWatch||location.hostname!=="127.0.0.1"||
+    document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")||
+    !["Новая","В работе","Ожидаем документы","Назначена встреча"].includes(item.status)||
+    !(staffRole==="owner"||staffRole==="partner"&&staffTelegramId!=null&&
+      String(item.assigned_telegram_id)===String(staffTelegramId)))return;
+  const site=main.getAttribute("data-first-agency-local-matching");
+  if(!/^https:\/\/127\.0\.0\.1(?::[0-9]+)?$/.test(site??""))return;
+  const trigger=document.createElement("button");
+  trigger.type="button";trigger.textContent="Подобрать объекты";actions.append(trigger);
+  trigger.onclick=()=>{
+    if(!token||mode!=="apps"||!article.isConnected||document.hidden||$("first-agency-matching-title"))return;
+    const session=token,version=requestVersion,dialog=document.createElement("dialog"),title=document.createElement("h2"),
+      hint=document.createElement("p"),form=document.createElement("form"),grid=document.createElement("div"),
+      submit=document.createElement("button"),close=document.createElement("button"),notice=document.createElement("p"),
+      results=document.createElement("ol");
+    dialog.setAttribute("aria-labelledby","first-agency-matching-title");
+    title.id="first-agency-matching-title";title.textContent="Подбор опубликованных объектов";
+    dialog.style.maxWidth="min(36rem, calc(100vw - 2rem))";
+    hint.textContent="Только активные объявления. Локальные правила, не ИИ. Ничего не сохраняется и не отправляется.";
+    grid.className="application-card-fields";
+    notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");
+    results.setAttribute("aria-label","Найденные объекты");
+    const fields=new Map(),kindLabels=new Map([["apartment","Квартира"],["house","Дом"],["land","Участок"],
+      ["commercial","Коммерческая недвижимость"],["other","Другой объект"]]);
+    const control=(caption,name,options)=>{
+      const label=document.createElement("label"),input=document.createElement(options?"select":"input"),nameText=document.createElement("span");
+      nameText.id="first-agency-matching-label-"+name;nameText.textContent=caption;
+      input.setAttribute("aria-labelledby",nameText.id);input.name=name;label.append(nameText," ");
+      if(options)for(const [value,text] of options){const option=document.createElement("option");option.value=value;option.textContent=text;input.append(option);}
+      else{input.type="text";input.inputMode=name.endsWith("rooms")?"numeric":"decimal";input.maxLength=name.endsWith("rooms")?2:15;}
+      label.append(input);grid.append(label);fields.set(name,input);return input;
+    };
+    const operation=control("Операция","operation",[["sale","Продажа"],["rent","Аренда"]]);
+    if(["Аренда — Снять","Снять недвижимость","Аренда — Сдать","Сдать недвижимость"].includes(item.service))operation.value="rent";
+    control("Тип","kind",[["","Любой"],...kindLabels]);
+    control("Цена от, ₽","min_price_kop");control("Цена до, ₽","max_price_kop");
+    control("Площадь от, м²","min_area_m2_x100");control("Площадь до, м²","max_area_m2_x100");
+    control("Комнат от","min_rooms");control("Комнат до","max_rooms");
+    control("Сортировка","order",[["price_asc","Сначала дешевле"],["area_desc","Сначала больше площадь"]]);
+    submit.type="submit";submit.textContent="Найти";close.type="button";close.textContent="Закрыть";close.onclick=()=>dialog.close();
+    let request;
+    const live=()=>dialog.open&&dialog.isConnected&&session===token&&requestVersion===version&&mode==="apps"&&
+      article.isConnected&&!document.hidden;
+    const stop=()=>{request?.abort();request=undefined;submit.disabled=false;};
+    const hide=()=>{if(document.hidden&&dialog.open)dialog.close();};
+    const dispose=()=>{stop();document.removeEventListener("visibilitychange",hide);dialog.remove();
+      if(trigger.isConnected&&session===token&&!document.hidden)trigger.focus();};
+    dialog.addEventListener("close",dispose,{once:true});document.addEventListener("visibilitychange",hide);
+    form.addEventListener("input",()=>{stop();results.replaceChildren();notice.textContent="";});
+    const numeric=(name,max)=>{
+      const field=fields.get(name),v=field.value.trim();
+      if(!v)return null;
+      const rooms=name.endsWith("rooms"),match=(rooms?/^(0|[1-9]\d?)$/:/^(0|[1-9]\d{0,11})(?:[,.](\d{1,2}))?$/).exec(v);
+      const n=match&&(rooms?Number(match[1]):Number(match[1])*100+Number((match[2]??"").padEnd(2,"0")));
+      if(n===null||n>max){field.focus();throw Error("Укажите число в допустимом диапазоне.");}
+      return n;
+    };
+    const validInt=(v,max,min=0)=>v===null||Number.isSafeInteger(v)&&!Object.is(v,-0)&&v>=min&&v<=max;
+    const num=(v,base)=>v===null?"не указано":(v/base).toLocaleString("ru-RU",{maximumFractionDigits:2});
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!live()||request)return;
+      results.replaceChildren();notice.textContent="";
+      const c={operation:operation.value,kind:fields.get("kind").value||null,order:fields.get("order").value,limit:12};
+      try{for(const [low,high,max] of [["min_price_kop","max_price_kop",99_999_999_999_999],
+        ["min_area_m2_x100","max_area_m2_x100",999_999_999],["min_rooms","max_rooms",30]]){
+        c[low]=numeric(low,max);c[high]=numeric(high,max);
+        if(c[low]!==null&&c[high]!==null&&c[low]>c[high]){fields.get(high).focus();throw Error("Верхняя граница меньше нижней.");}
+      }}catch(e){notice.textContent=e.message;return;}
+      const probe=new AbortController();request=probe;submit.disabled=true;
+      const timeout=setTimeout(()=>probe.abort(),8000);
+      notice.textContent="Ищем в опубликованном каталоге…";
+      try{
+        const data=await api("first_agency_property_matching",{id:item.id,criteria:c},probe.signal);
+        if(!live()||request!==probe||probe.signal.aborted)return;
+        const inRange=(v,lo,hi)=>v===null?lo===null&&hi===null:(lo===null||v>=lo)&&(hi===null||v<=hi);
+        if(!data||Object.keys(data).sort().join(",")!=="application_id,mode,more,properties"||
+          data.application_id!==item.id||data.mode!=="local_rules"||typeof data.more!=="boolean"||
+          !Array.isArray(data.properties)||data.properties.length>12||data.more&&data.properties.length!==12||
+          new Set(data.properties.map(row=>row?.id)).size!==data.properties.length||
+          data.properties.some(row=>!row||Object.keys(row).sort().join(",")!=="area_m2_x100,id,kind,operation,price_kop,rooms"||
+            typeof row.id!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.id)||
+            !kindLabels.has(row.kind)||c.kind!==null&&row.kind!==c.kind||row.operation!==c.operation||
+            !validInt(row.price_kop,99_999_999_999_999)||!validInt(row.area_m2_x100,999_999_999,1)||!validInt(row.rooms,30)||
+            !inRange(row.price_kop,c.min_price_kop,c.max_price_kop)||
+            !inRange(row.area_m2_x100,c.min_area_m2_x100,c.max_area_m2_x100)||!inRange(row.rooms,c.min_rooms,c.max_rooms)))
+          throw Error("Неподтверждённый результат");
+        for(const row of data.properties){
+          const li=document.createElement("li"),link=document.createElement("a"),detail=document.createElement("p");
+          link.href=site+"/property/"+row.id;link.target="_blank";link.rel="noopener noreferrer";
+          link.textContent=kindLabels.get(row.kind)+
+            " · "+row.id.slice(0,8)+" (новая вкладка)";
+          detail.textContent="Цена: "+num(row.price_kop,100)+(row.price_kop===null?"":" ₽")+
+            " · Площадь: "+num(row.area_m2_x100,100)+(row.area_m2_x100===null?"":" м²")+" · Комнат: "+num(row.rooms,1);
+          li.append(link,detail);results.append(li);
+        }
+        notice.textContent=!data.properties.length?"Подходящих опубликованных объектов нет.":
+          data.more?"Первые 12 объектов. Уточните фильтры, чтобы сузить список.":"Найдено объектов: "+data.properties.length+".";
+      }catch(error){
+        if(live()&&request===probe){results.replaceChildren();notice.textContent=[403,404].includes(error.status)?
+          "Подбор недоступен: проверьте ответственного и статус заявки.":
+          "Не удалось проверить подбор. Попробуйте ещё раз.";}
+      }finally{clearTimeout(timeout);if(request===probe){request=undefined;if(live())submit.disabled=false;}}
+    };
+    form.append(grid,submit,close);dialog.append(title,hint,form,notice,results);
+    document.body.append(dialog);dialog.showModal();operation.focus();
+  };
+}
 function addApplicationPreparation(article,item,actions){
   if(!sessionWatch||!document.querySelector("main[data-first-agency-contact-preparation]")||
     document.querySelector("main[data-tenant-intake],main[data-tenant-partner-finance]")||
@@ -2161,6 +2272,7 @@ function renderApplicationCardControls(article,item,now){
   fields.setAttribute("aria-label","Параметры заявки");
   addApplicationContact(article,item,actions,now);
   addApplicationPreparation(article,item,actions);
+  addFirstAgencyPropertyMatching(article,item,actions);
   addViewingControl(actions,item);
   addPropertyDraftControl(actions,item);
   addDealControl(actions,item);
